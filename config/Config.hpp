@@ -4,7 +4,6 @@
 
 #include <pico/stdlib.h>
 
-#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -63,8 +62,8 @@ inline constexpr uint8_t  SOIL_MOISTURE_ADC_PIN       = 26;
 inline constexpr uint8_t  SOIL_MOISTURE_ADC_CHANNEL   = 0;
 inline constexpr uint16_t SOIL_DRY_VALUE              = 3'500;
 inline constexpr uint16_t SOIL_WET_VALUE              = 1'500;
-inline constexpr float    SOIL_MOISTURE_DRY_THRESHOLD = 30.0F;
-inline constexpr float    SOIL_MOISTURE_WET_THRESHOLD = 70.0F;
+inline constexpr float    SOIL_MOISTURE_DRY_THRESHOLD = 30.0;
+inline constexpr float    SOIL_MOISTURE_WET_THRESHOLD = 70.0;
 
 inline constexpr uint8_t  WATER_LEVEL_I2C_INSTANCE      = 1;
 inline constexpr uint8_t  WATER_LEVEL_SDA_PIN           = 18;
@@ -91,20 +90,18 @@ inline constexpr uint8_t  BUTTON_PIN       = 0;
 inline constexpr uint32_t BUTTON_AP_MIN_MS = 3'000;
 inline constexpr uint32_t BUTTON_REBOOT_MS = 5'000;
 
-inline constexpr uint32_t MIN_WATERING_DURATION_MS     = 1'000;
-inline constexpr uint32_t MAX_WATERING_DURATION_MS     = 5'000;
+inline constexpr uint32_t MIN_WATERING_DURATION_MS     = 3'000;
+inline constexpr uint32_t MAX_WATERING_DURATION_MS     = 3'000;
 inline constexpr uint32_t DEFAULT_WATERING_DURATION_MS = 3'000;
-inline constexpr uint32_t WATERING_COOLDOWN_MS         = 300'000;
+inline constexpr uint32_t WATERING_COOLDOWN_MS         = 15'000;
 inline constexpr uint32_t IRRIGATION_ACTIVE_TICK_MS    = 200;
 
-inline constexpr float    EVAPO_SOIL_BUCKET_MM        = 35.0F;
-inline constexpr float    EVAPO_MIN_DROP_PER_HOUR_PCT = 0.05F;
-inline constexpr uint32_t EVAPO_MAX_SLEEP_MS          = 900'000;
+inline constexpr uint32_t EVAPO_MAX_SLEEP_MS          = 86'400'000;
+inline constexpr float    EVAPO_MIN_DROP_PER_HOUR_PCT = 0.05;
 
-inline constexpr uint32_t INITIAL_DELAY_MS    = 5'000;
 inline constexpr bool     ENABLE_SERIAL_DEBUG = true;
-inline constexpr size_t   MAX_LOG_ENTRIES     = 1'000;
-inline constexpr uint32_t SERIAL_BAUDRATE     = 115'200;
+inline constexpr uint32_t INITIAL_DELAY_MS    = 5'000;
+inline constexpr uint32_t WATCHDOG_DELAY_MS   = 10'000;
 
 inline constexpr uint32_t       DEFAULT_SENSOR_READ_INTERVAL_MS = 3'600'000;
 inline constexpr IrrigationMode DEFAULT_IRRIGATION_MODE         = IrrigationMode::EVAPOTRANSPIRATION;

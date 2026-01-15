@@ -10,6 +10,7 @@
 
 #include <FreeRTOS.h>
 #include <hardware/gpio.h>
+#include <hardware/watchdog.h>
 #include <pico/platform/common.h>
 #include <pico/platform/panic.h>
 #include <pico/stdio.h>
@@ -72,6 +73,8 @@ void initSystem()
 auto main(const int /*argc*/, const char* const /*argv*/[]) -> int
 {
   stdio_init_all();
+  watchdog_enable(Config::WATCHDOG_DELAY_MS, true);
+
   if constexpr (Config::ENABLE_SERIAL_DEBUG)
   {
     sleep_ms(Config::INITIAL_DELAY_MS);

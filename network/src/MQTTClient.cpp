@@ -234,7 +234,7 @@ void MQTTClient::connectMqtt()
 {
   printf("[MQTTClient] Connecting to MQTT broker...\n");
   transport_.connect(
-    [this](bool success) -> void
+    [this](const bool success) -> void
     {
       if (success)
       {
@@ -327,13 +327,13 @@ void MQTTClient::publishSensorDiscovery(const std::string_view component, const 
 {
   std::array<char, 128> topic{};
   (void)std::snprintf(topic.data(), topic.size(), "%s/%.*s/%.*s/config", config_.discoveryPrefix.data(),
-                      static_cast<int>(component.size()), component.data(), static_cast<int>(objectId.size()),
+                      static_cast<int32_t>(component.size()), component.data(), static_cast<int32_t>(objectId.size()),
                       objectId.data());
 
   std::array<char, 512> payload{};
   std::array<char, 64>  uniqueId{};
   (void)std::snprintf(uniqueId.data(), uniqueId.size(), "%s_%.*s", Config::System::IDENTIFIER,
-                      static_cast<int>(objectId.size()), objectId.data());
+                      static_cast<int32_t>(objectId.size()), objectId.data());
 
   buildDiscoveryJson(payload, std::string(name).c_str(), uniqueId.data(), nullptr, stateTopic_.data(),
                      availabilityTopic_.data(), deviceClass.empty() ? nullptr : std::string(deviceClass).c_str(),

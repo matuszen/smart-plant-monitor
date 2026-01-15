@@ -15,10 +15,12 @@
 
 #include <FreeRTOS.h>
 #include <hardware/gpio.h>
+#include <hardware/watchdog.h>
 #include <pico/time.h>
 #include <projdefs.h>
 #include <task.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 
@@ -60,9 +62,13 @@ void irrigationTask(void* const params)
   auto& irrigationController = *static_cast<IrrigationController*>(params);
   while (true)
   {
+    watchdog_update();
     irrigationController.checkWateringTimeout();
-    const auto sleepMs = irrigationController.nextSleepHintMs();
-    vTaskDelay(pdMS_TO_TICKS(sleepMs));
+
+    const auto sleepMs     = irrigationController.nextSleepHintMs();
+    const auto actualSleep = std::min(sleepMs, static_cast<uint32_t>(2'000));
+
+    vTaskDelay(pdMS_TO_TICKS(actualSleep));
   }
 }
 

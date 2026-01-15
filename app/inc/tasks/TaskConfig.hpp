@@ -9,7 +9,7 @@
 inline constexpr UBaseType_t BUTTON_TASK_PRIORITY     = tskIDLE_PRIORITY + 4;
 inline constexpr UBaseType_t SENSOR_TASK_PRIORITY     = tskIDLE_PRIORITY + 2;
 inline constexpr UBaseType_t NETWORK_TASK_PRIORITY    = tskIDLE_PRIORITY + 2;
-inline constexpr UBaseType_t IRRIGATION_TASK_PRIORITY = tskIDLE_PRIORITY + 1;
+inline constexpr UBaseType_t IRRIGATION_TASK_PRIORITY = tskIDLE_PRIORITY + 2;
 inline constexpr UBaseType_t LED_TASK_PRIORITY        = tskIDLE_PRIORITY + 1;
 inline constexpr UBaseType_t WIFI_PROV_PRIORITY       = tskIDLE_PRIORITY + 1;
 

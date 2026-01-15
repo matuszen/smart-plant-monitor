@@ -5,6 +5,9 @@
 #include "Config.hpp"
 #include "Types.hpp"
 
+#include <FreeRTOS.h>
+#include <semphr.h>
+
 #include <cstdint>
 
 class IrrigationController final
@@ -35,15 +38,15 @@ public:
   auto nextSleepHintMs() const -> uint32_t;
 
 private:
-  bool              initialized_            = false;
-  bool              isWatering_             = false;
-  float             lastSoilPercentage_     = Config::SOIL_MOISTURE_WET_THRESHOLD;
-  uint32_t          wateringStartTime_      = 0;
-  uint32_t          lastWateringTime_       = 0;
-  uint32_t          nextWateringEstimateMs_ = 0;
-  uint32_t          wateringDuration_       = Config::DEFAULT_WATERING_DURATION_MS;
-  uint32_t          sleepHintMs_            = Config::IRRIGATION_ACTIVE_TICK_MS;
-  IrrigationMode    mode_                   = IrrigationMode::EVAPOTRANSPIRATION;
+  bool              initialized_        = false;
+  bool              isWatering_         = false;
+  float             lastSoilPercentage_ = Config::SOIL_MOISTURE_WET_THRESHOLD;
+  uint32_t          wateringStartTime_  = 0;
+  uint32_t          lastWateringTime_   = 0;
+  uint32_t          wateringDuration_   = Config::DEFAULT_WATERING_DURATION_MS;
+  uint32_t          sleepHintMs_        = Config::IRRIGATION_ACTIVE_TICK_MS;
+  IrrigationMode    mode_               = IrrigationMode::EVAPOTRANSPIRATION;
+  SemaphoreHandle_t mutex_              = nullptr;
   SensorController& sensorController_;
   SensorData        lastSensorData_;
 

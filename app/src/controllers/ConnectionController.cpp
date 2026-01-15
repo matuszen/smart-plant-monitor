@@ -412,14 +412,25 @@ auto ConnectionController::connectSta(const WifiCredentials& creds) -> bool
   }
 
   provisioning_ = false;
-  if (not wifiDriver_.connectSta(creds.ssid.data(), creds.pass.data(), WIFI_CONNECT_TIMEOUT_MS))
+
+  constexpr uint8_t maxRetries = 3;
+  for (uint8_t i = 0; i < maxRetries; ++i)
   {
-    connected_ = false;
-    return false;
+    if (wifiDriver_.connectSta(creds.ssid.data(), creds.pass.data(), WIFI_CONNECT_TIMEOUT_MS))
+    {
+      connected_ = true;
+      return true;
+    }
+
+    if (i < maxRetries - 1)
+    {
+      printf("[ConnectionController] Retrying connection in 2s... (%d/%d)\n", i + 1, maxRetries);
+      vTaskDelay(pdMS_TO_TICKS(1'000));
+    }
   }
 
-  connected_ = true;
-  return true;
+  connected_ = false;
+  return false;
 }
 
 auto ConnectionController::startApAndServe(const uint32_t timeoutMs, SensorController& sensorController,

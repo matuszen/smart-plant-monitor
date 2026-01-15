@@ -43,5 +43,12 @@
         "--background-index",
         "--clang-tidy",
         "--compile-commands-dir=${workspaceFolder}/build"
-    ]
+    ],
+    "[cpp]": {
+        "editor.defaultFormatter": "xaver.clang-format",
+        "editor.wordBasedSuggestions": "off",
+        "editor.semanticHighlighting.enabled": true,
+        "editor.stickyScroll.defaultModel": "foldingProviderModel",
+        "editor.suggest.insertMode": "replace"
+    }
 }

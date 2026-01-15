@@ -49,7 +49,7 @@ auto WifiDriver::connectSta(const char* const ssid, const char* const password, 
   const auto response = cyw43_arch_wifi_connect_timeout_ms(ssid, password, CYW43_AUTH_WPA2_AES_PSK, timeoutMs);
   if (response != 0) [[unlikely]]
   {
-    printf("[WifiDriver] Connection failed (%d)\n", response);
+    printf("[WifiDriver] Connection attempt failed (%d)\n", response);
     return false;
   }
 
