@@ -1,0 +1,15 @@
+# Changelog
+
+Major changes to the Smart Plant Monitor project.
+
+## [1.0] - 2026-06-30
+
+### Added
+
+- First stable firmware release for the Smart Plant Monitor.
+- Support for environmental, light, soil moisture, and water level measurements.
+- Irrigation control in manual, time, humidity, and evapotranspiration modes.
+- MQTT integration with data publication, Home Assistant discovery, and basic command support.
+- Wi-Fi configuration mode via access point and provisioning page.
+- Configuration saving and loading in flash memory.
+- Simple CI for checking build and formatting.
