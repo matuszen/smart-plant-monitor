@@ -1,4 +1,4 @@
-name: Firmware CI
+name: Basic check
 
 on:
   push:
@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-and-lint:
-    name: Build and lint
+  format:
+    name: clang-format
     runs-on: ubuntu-24.04
 
     steps:
@@ -18,12 +18,28 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install toolchain and linters
+      - name: Install clang-format
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-format
+
+      - name: Check clang-format
+        run: bash scripts/ci/check_format.sh
+
+  build:
+    name: Build firmware
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang-format \
-            clang-tidy \
             cmake \
             gcc-arm-none-eabi \
             libnewlib-arm-none-eabi \
@@ -33,9 +49,6 @@ jobs:
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-
-      - name: Check clang-format
-        run: bash scripts/ci/check_format.sh
 
       - name: Build firmware
         run: cmake --build build --target smart_plant_monitor
@@ -52,9 +65,6 @@ jobs:
           waterLevelTest
           waterPumpTest
 
-      - name: Run clang-tidy
-        run: bash scripts/ci/run_clang_tidy.sh build
-
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -65,3 +75,31 @@ jobs:
             build/app/smart_plant_monitor.bin
             build/app/smart_plant_monitor.hex
           if-no-files-found: error
+
+  clang-tidy:
+    name: clang-tidy
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install toolchain and clang-tidy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-tidy \
+            cmake \
+            gcc-arm-none-eabi \
+            libnewlib-arm-none-eabi \
+            libstdc++-arm-none-eabi-dev \
+            libstdc++-arm-none-eabi-newlib \
+            ninja-build
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Run clang-tidy
+        run: bash scripts/ci/run_clang_tidy.sh build

@@ -15,6 +15,11 @@ if ! command -v clang-tidy >/dev/null 2>&1; then
     exit 127
 fi
 
+if ! command -v arm-none-eabi-g++ >/dev/null 2>&1; then
+    echo "arm-none-eabi-g++ is not available in PATH." >&2
+    exit 127
+fi
+
 cd "${repo_root}"
 
 mapfile -t files < <(
@@ -30,10 +35,29 @@ fi
 
 warnings_as_errors='bugprone-*,performance-*,portability-*,modernize-*,readability-*,cppcoreguidelines-*'
 extra_args=(
+    --extra-arg-before=--target=arm-none-eabi
     --extra-arg=-Wno-old-style-cast
     --extra-arg=-Wno-volatile
     --extra-arg=-Wno-unknown-warning-option
 )
+
+mapfile -t arm_cxx_include_dirs < <(
+    arm-none-eabi-g++ -E -x c++ - -v </dev/null 2>&1 \
+        | awk '
+            /^#include <\.\.\.> search starts here:/ {capture = 1; next}
+            /^End of search list\./ {capture = 0}
+            capture && /^ / {
+                sub(/^[[:space:]]+/, "", $0)
+                print $0
+            }
+        '
+)
+
+for include_dir in "${arm_cxx_include_dirs[@]}"; do
+    if [[ -d "${include_dir}" ]]; then
+        extra_args+=(--extra-arg="-isystem${include_dir}")
+    fi
+done
 
 for file in "${files[@]}"; do
     echo "clang-tidy ${file}"
