@@ -1,15 +1,13 @@
 add_library(app_core)
 target_sources(app_core PRIVATE
-    src/controllers/IrrigationController.cpp
-    src/controllers/SensorController.cpp
-    src/controllers/ConnectionController.cpp
-    src/AppContext.cpp
-    src/Hooks.cpp
+    controllers/irrigation_controller.cpp
+    controllers/sensor_controller.cpp
+    controllers/connection_controller.cpp
+    context.cpp
+    hooks.cpp
 )
 target_include_directories(app_core PUBLIC
-    inc
-    inc/controllers
-    inc/tasks
+    ${PROJECT_SOURCE_DIR}
 )
 target_link_libraries(app_core PUBLIC
     target_sensors
@@ -22,18 +20,16 @@ target_link_libraries(app_core PUBLIC
 )
 
 add_executable(smart_plant_monitor
-    src/tasks/ButtonTask.cpp
-    src/tasks/TaskEntry.cpp
-    src/tasks/LedTask.cpp
-    src/tasks/NetworkTask.cpp
-    src/tasks/SensorTask.cpp
-    src/tasks/WifiTask.cpp
-    src/main.cpp
+    tasks/button_task.cpp
+    tasks/task_entry.cpp
+    tasks/led_task.cpp
+    tasks/network_task.cpp
+    tasks/sensor_task.cpp
+    tasks/wifi_task.cpp
+    main.cpp
 )
 target_include_directories(smart_plant_monitor PRIVATE
-    inc
-    inc/controllers
-    inc/tasks
+    ${PROJECT_SOURCE_DIR}
 )
 target_link_libraries(smart_plant_monitor PRIVATE
     app_core

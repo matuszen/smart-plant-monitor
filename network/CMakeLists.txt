@@ -1,12 +1,12 @@
 add_library(target_network)
 target_sources(target_network PRIVATE
-    src/dhcpserver.c
-    src/MQTTClient.cpp
-    src/WifiDriver.cpp
-    src/MqttTransport.cpp
+    dhcp_server.c
+    mqtt_client.cpp
+    wifi_driver.cpp
+    mqtt_transport.cpp
 )
 target_include_directories(target_network PUBLIC
-    inc
+    ${PROJECT_SOURCE_DIR}
 )
 target_link_libraries(target_network PUBLIC
     app_core

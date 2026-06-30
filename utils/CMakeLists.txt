@@ -1,10 +1,10 @@
 add_library(target_utils)
 target_sources(target_utils PRIVATE
-    src/FlashManager.cpp
-    src/Common.cpp
+    flash_manager.cpp
+    common.cpp
 )
 target_include_directories(target_utils PUBLIC
-    inc
+    ${PROJECT_SOURCE_DIR}
 )
 target_link_libraries(target_utils PUBLIC
     target_config
