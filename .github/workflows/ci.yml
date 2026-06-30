@@ -1,4 +1,4 @@
-name: Basic check
+name: check
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
         run: bash scripts/ci/check_format.sh
 
   build:
-    name: Build firmware
+    name: compile
     runs-on: ubuntu-24.04
 
     steps:
