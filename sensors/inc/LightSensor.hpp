@@ -1,40 +1,37 @@
 #pragma once
 
-#include "Config.hpp"
-#include "Types.hpp"
-
 #include <hardware/i2c.h>
 
 #include <cstdint>
 #include <optional>
 
+#include "Config.hpp"
+#include "Types.hpp"
+
 class LightSensor final
 {
 public:
-  explicit LightSensor(i2c_inst_t* i2c, uint8_t address = Config::LIGHT_SENSOR_I2C_ADDRESS);
-  ~LightSensor() = default;
+    explicit LightSensor(i2c_inst_t* i2c, uint8_t address = config::kLightSensorI2cAddress);
+    ~LightSensor() = default;
 
-  LightSensor(const LightSensor&)                    = delete;
-  auto operator=(const LightSensor&) -> LightSensor& = delete;
-  LightSensor(LightSensor&&)                         = delete;
-  auto operator=(LightSensor&&) -> LightSensor&      = delete;
+    LightSensor(const LightSensor&)            = delete;
+    LightSensor& operator=(const LightSensor&) = delete;
+    LightSensor(LightSensor&&)                 = delete;
+    LightSensor& operator=(LightSensor&&)      = delete;
 
-  auto init() -> bool;
-  auto read() -> std::optional<LightLevelData>;
-  auto isAvailable() const -> bool
-  {
-    return initialized_;
-  }
+    bool                          init();
+    std::optional<LightLevelData> read();
+    bool                          is_available() const { return initialized_; }
 
 private:
-  static constexpr uint8_t POWER_ON_CMD           = 0x01;
-  static constexpr uint8_t RESET_CMD              = 0x07;
-  static constexpr uint8_t CONT_HIGH_RES_MODE_CMD = 0x10;
+    static constexpr uint8_t kPowerOnCmd         = 0x01;
+    static constexpr uint8_t kResetCmd           = 0x07;
+    static constexpr uint8_t kContHighResModeCmd = 0x10;
 
-  i2c_inst_t* i2c_              = nullptr;
-  uint8_t     address_          = 0;
-  bool        initialized_      = false;
-  bool        readFailedLogged_ = false;
+    i2c_inst_t* i2c_                = nullptr;
+    uint8_t     address_            = 0;
+    bool        initialized_        = false;
+    bool        read_failed_logged_ = false;
 
-  auto writeCommand(uint8_t command) -> bool;
+    bool write_command(uint8_t command);
 };

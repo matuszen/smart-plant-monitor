@@ -1,11 +1,5 @@
 #pragma once
 
-#include "EnvironmentalSensor.hpp"
-#include "LightSensor.hpp"
-#include "SoilMoistureSensor.hpp"
-#include "Types.hpp"
-#include "WaterLevelSensor.hpp"
-
 #include <FreeRTOS.h>
 #include <hardware/i2c.h>
 #include <semphr.h>
@@ -13,36 +7,42 @@
 #include <cstdint>
 #include <memory>
 
+#include "EnvironmentalSensor.hpp"
+#include "LightSensor.hpp"
+#include "SoilMoistureSensor.hpp"
+#include "Types.hpp"
+#include "WaterLevelSensor.hpp"
+
 class SensorController final
 {
 public:
-  SensorController()  = default;
-  ~SensorController() = default;
+    SensorController()  = default;
+    ~SensorController() = default;
 
-  SensorController(const SensorController&)                    = delete;
-  auto operator=(const SensorController&) -> SensorController& = delete;
-  SensorController(SensorController&&)                         = delete;
-  auto operator=(SensorController&&) -> SensorController&      = delete;
+    SensorController(const SensorController&)            = delete;
+    SensorController& operator=(const SensorController&) = delete;
+    SensorController(SensorController&&)                 = delete;
+    SensorController& operator=(SensorController&&)      = delete;
 
-  auto init() -> bool;
+    bool init();
 
-  auto readAllSensors() const -> SensorData;
+    SensorData read_all_sensors() const;
 
-  auto readBME280() const -> EnvironmentData;
-  auto readLightLevel() const -> LightLevelData;
-  auto readSoilMoisture() const -> SoilMoistureData;
-  auto readWaterLevel() const -> WaterLevelData;
+    EnvironmentData  read_bme280() const;
+    LightLevelData   read_light_level() const;
+    SoilMoistureData read_soil_moisture() const;
+    WaterLevelData   read_water_level() const;
 
-  void calibrateSoilMoisture(uint16_t dryValue, uint16_t wetValue);
+    void calibrate_soil_moisture(uint16_t dry_value, uint16_t wet_value);
 
-  auto isInitialized() const -> bool;
+    bool is_initialized() const;
 
 private:
-  bool                      initialized_ = false;
-  mutable SemaphoreHandle_t sensorMutex_ = nullptr;
+    bool                      initialized_  = false;
+    mutable SemaphoreHandle_t sensor_mutex_ = nullptr;
 
-  std::unique_ptr<EnvironmentalSensor> environmentalSensor_;
-  std::unique_ptr<LightSensor>         lightSensor_;
-  std::unique_ptr<WaterLevelSensor>    waterSensor_;
-  std::unique_ptr<SoilMoistureSensor>  soilSensor_;
+    std::unique_ptr<EnvironmentalSensor> environmental_sensor_;
+    std::unique_ptr<LightSensor>         light_sensor_;
+    std::unique_ptr<WaterLevelSensor>    water_sensor_;
+    std::unique_ptr<SoilMoistureSensor>  soil_sensor_;
 };

@@ -1,8 +1,4 @@
 #include "NetworkTask.hpp"
-#include "AppContext.hpp"
-
-#include "Common.hpp"
-#include "MQTTClient.hpp"
 
 #include <FreeRTOS.h>
 #include <hardware/gpio.h>
@@ -13,58 +9,62 @@
 #include <cstdint>
 #include <cstring>
 
+#include "AppContext.hpp"
+#include "Common.hpp"
+#include "MQTTClient.hpp"
+
 namespace
 {
 
-void updateNetworkLedState(MQTTClient& mqtt, AppContext& ctx)
+void update_network_led_state(MQTTClient& mqtt, AppContext& ctx)
 {
-  if (mqtt.isConnected())
-  {
-    ctx.setNetworkLedState(NetworkLedState::MQTT_CONNECTED);
-  }
-  else
-  {
-    const auto currentLed = ctx.readLedState().network;
-    if (currentLed == NetworkLedState::MQTT_CONNECTED)
+    if (mqtt.is_connected())
     {
-      ctx.setNetworkLedState(NetworkLedState::CONNECTED);
+        ctx.set_network_led_state(NetworkLedState::MqttConnected);
     }
-  }
+    else
+    {
+        const auto current_led = ctx.read_led_state().network;
+        if (current_led == NetworkLedState::MqttConnected)
+        {
+            ctx.set_network_led_state(NetworkLedState::Connected);
+        }
+    }
 }
 
 }  // namespace
 
-void networkTask(void* const params)
+void network_task(void* const params)
 {
-  auto* ctxStruct = static_cast<NetworkTaskContext*>(params);
-  auto* mqtt      = ctxStruct->mqttClient;
-  auto* appCtx    = ctxStruct->appContext;
+    auto* ctx_struct = static_cast<NetworkTaskContext*>(params);
+    auto* mqtt       = ctx_struct->mqtt_client;
+    auto* app_ctx    = ctx_struct->app_context;
 
-  constexpr uint32_t taskTickMs = 50;
+    constexpr uint32_t task_tick_ms = 50;
 
-  while (true)
-  {
-    const auto now = Utils::getTimeSinceBoot();
-    mqtt->loop(now);
-
-    updateNetworkLedState(*mqtt, *appCtx);
-
-    AppMessage msg{};
-    if (appCtx->sensorDataQueue != nullptr)
+    while (true)
     {
-      while (xQueueReceive(appCtx->sensorDataQueue, &msg, 0) == pdPASS)
-      {
-        if (msg.type == AppMessage::Type::SENSOR_DATA)
-        {
-          mqtt->publishSensorState(now, msg.sensorData, msg.isWatering, msg.forceUpdate);
-        }
-        else if (msg.type == AppMessage::Type::ACTIVITY_LOG)
-        {
-          mqtt->publishActivity(msg.activityText.data());
-        }
-      }
-    }
+        const auto now = utils::get_time_since_boot();
+        mqtt->loop(now);
 
-    vTaskDelay(pdMS_TO_TICKS(taskTickMs));
-  }
+        update_network_led_state(*mqtt, *app_ctx);
+
+        AppMessage msg{};
+        if (app_ctx->sensor_data_queue != nullptr)
+        {
+            while (xQueueReceive(app_ctx->sensor_data_queue, &msg, 0) == pdPASS)
+            {
+                if (msg.type == AppMessage::MessageType::SensorData)
+                {
+                    mqtt->publish_sensor_state(now, msg.sensor_data, msg.is_watering, msg.force_update);
+                }
+                else if (msg.type == AppMessage::MessageType::ActivityLog)
+                {
+                    mqtt->publish_activity(msg.activity_text.data());
+                }
+            }
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(task_tick_ms));
+    }
 }

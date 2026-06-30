@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-auto Utils::getTimeSinceBoot() -> uint32_t
+uint32_t utils::get_time_since_boot()
 {
-  return to_ms_since_boot(get_absolute_time());
+    return to_ms_since_boot(get_absolute_time());
 }

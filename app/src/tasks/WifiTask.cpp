@@ -1,196 +1,197 @@
 #include "WifiTask.hpp"
-#include "AppContext.hpp"
-
-#include "Common.hpp"
-#include "Config.hpp"
-#include "FlashManager.hpp"
-#include "Types.hpp"
 
 #include <FreeRTOS.h>
 #include <hardware/gpio.h>
 #include <hardware/watchdog.h>
 #include <pico/stdlib.h>
-#include <portmacrocommon.h>
 #include <projdefs.h>
 #include <task.h>
 
 #include <cstdint>
 #include <cstdio>
 
+#include "AppContext.hpp"
+#include "Common.hpp"
+#include "Config.hpp"
+#include "FlashManager.hpp"
+#include "Types.hpp"
+
 namespace
 {
 
-void blinkErrorAsync(const uint8_t times, const TickType_t onTicks, const TickType_t offTicks)
+void blink_error_async(const uint8_t times, const TickType_t on_ticks, const TickType_t off_ticks)
 {
-  for (uint8_t i = 0; i < times; ++i)
-  {
-    gpio_put(Config::LED_ERROR_PIN, true);
-    vTaskDelay(onTicks);
-    gpio_put(Config::LED_ERROR_PIN, false);
-    vTaskDelay(offTicks);
-  }
+    for (uint8_t i = 0; i < times; ++i)
+    {
+        gpio_put(config::kLedErrorPin, true);
+        vTaskDelay(on_ticks);
+        gpio_put(config::kLedErrorPin, false);
+        vTaskDelay(off_ticks);
+    }
 }
 
-void processWifiCommand(const WifiCommand cmd, WifiTaskContext* const ctx, bool& connected)
+void process_wifi_command(const WifiCommand cmd, WifiTaskContext* const wifi_ctx, bool& connected)
 {
-  auto& appCtx = *ctx->appContext;
-  switch (cmd)
-  {
-    case WifiCommand::START_PROVISIONING:
+    auto& app_ctx = *wifi_ctx->app_context;
+    switch (cmd)
     {
-      if (appCtx.apActive)
-      {
-        appCtx.apCancel = true;
-        printf("[WiFi] AP stop requested\n");
-        break;
-      }
+        case WifiCommand::StartProvisioning: {
+            if (app_ctx.ap_active)
+            {
+                app_ctx.ap_cancel = true;
+                printf("[wifi] ap stop requested\n");
+                break;
+            }
 
-      printf("[WiFi] Button requested AP provisioning\n");
-      appCtx.setNetworkLedState(NetworkLedState::PROVISIONING);
-      appCtx.apCancel = false;
-      appCtx.apActive = true;
+            printf("[wifi] Button requested ap provisioning\n");
+            app_ctx.set_network_led_state(NetworkLedState::Provisioning);
+            app_ctx.ap_cancel = false;
+            app_ctx.ap_active = true;
 
-      ctx->mqttClient->setWifiReady(false);
+            wifi_ctx->mqtt_client->set_wifi_ready(false);
 
-      const auto reboot = ctx->provisioner->startApAndServe(
-        Config::AP::SESSION_TIMEOUT_MS, *ctx->mqttClient->getSensorController(), (bool*)&appCtx.apCancel);
+            const auto reboot =
+                wifi_ctx->provisioner->start_ap_and_serve(config::ap::kSessionTimeoutMs,
+                                                          *wifi_ctx->mqtt_client->get_sensor_controller(),
+                                                          (bool*)&app_ctx.ap_cancel);
 
-      appCtx.apActive = false;
+            app_ctx.ap_active = false;
 
-      if (reboot)
-      {
-        printf("[WiFi] Configuration updated, rebooting...\n");
-        watchdog_reboot(0, 0, 0);
-        vTaskDelay(pdMS_TO_TICKS(1000));
-      }
-      else
-      {
-        SystemConfig config;
-        if (FlashManager::loadConfig(config) and config.wifi.valid)
-        {
-          connected = ctx->provisioner->connectSta(config.wifi);
-          ctx->mqttClient->setWifiReady(connected);
-          if (config.mqtt.enabled)
-          {
-            (void)ctx->mqttClient->init(config.mqtt);
-          }
+            if (reboot)
+            {
+                printf("[wifi] Configuration updated, rebooting...\n");
+                watchdog_reboot(0, 0, 0);
+                vTaskDelay(pdMS_TO_TICKS(1000));
+            }
+            else
+            {
+                SystemConfig config;
+                if (FlashManager::load_config(config) and config.wifi.valid)
+                {
+                    connected = wifi_ctx->provisioner->connect_sta(config.wifi);
+                    wifi_ctx->mqtt_client->set_wifi_ready(connected);
+                    if (config.mqtt.enabled)
+                    {
+                        (void)wifi_ctx->mqtt_client->init(config.mqtt);
+                    }
+                }
+                else
+                {
+                    connected = connected and wifi_ctx->provisioner->is_connected();
+                    wifi_ctx->mqtt_client->set_wifi_ready(connected);
+                }
+            }
+
+            app_ctx.set_network_led_state(connected ? NetworkLedState::Connected : NetworkLedState::Off);
+            break;
         }
-        else
-        {
-          connected = connected and ctx->provisioner->isConnected();
-          ctx->mqttClient->setWifiReady(connected);
+        case WifiCommand::Reboot: {
+            printf("[wifi] Reboot requested, blinking error LED 3x\n");
+            blink_error_async(3, pdMS_TO_TICKS(200), pdMS_TO_TICKS(200));
+            watchdog_reboot(0, 0, 0);
+            vTaskDelay(pdMS_TO_TICKS(100));
+            break;
         }
-      }
-
-      appCtx.setNetworkLedState(connected ? NetworkLedState::CONNECTED : NetworkLedState::OFF);
-      break;
     }
-    case WifiCommand::REBOOT:
-    {
-      printf("[WiFi] Reboot requested, blinking error LED 3x\n");
-      blinkErrorAsync(3, pdMS_TO_TICKS(200), pdMS_TO_TICKS(200));
-      watchdog_reboot(0, 0, 0);
-      vTaskDelay(pdMS_TO_TICKS(100));
-      break;
-    }
-  }
 }
 
-void handleInitialConnection(WifiTaskContext* const ctx, const SystemConfig& config, bool& connected)
+void handle_initial_connection(WifiTaskContext* const wifi_ctx, const SystemConfig& config, bool& connected)
 {
-  const auto connectedStatus = ctx->provisioner->connectSta(config.wifi);
-  if (connectedStatus)
-  {
-    ctx->mqttClient->setWifiReady(true);
-    if (config.mqtt.enabled)
+    const auto connected_status = wifi_ctx->provisioner->connect_sta(config.wifi);
+    if (connected_status)
     {
-      (void)ctx->mqttClient->init(config.mqtt);
+        wifi_ctx->mqtt_client->set_wifi_ready(true);
+        if (config.mqtt.enabled)
+        {
+            (void)wifi_ctx->mqtt_client->init(config.mqtt);
+        }
+        wifi_ctx->app_context->set_network_led_state(NetworkLedState::Connected);
+        wifi_ctx->app_context->set_wifi_error(false);
     }
-    ctx->appContext->setNetworkLedState(NetworkLedState::CONNECTED);
-    ctx->appContext->setWifiError(false);
-  }
-  else
-  {
-    ctx->mqttClient->setWifiReady(false);
-    ctx->appContext->setNetworkLedState(NetworkLedState::OFF);
-    printf("[WiFi] No valid connection.\n");
-    ctx->appContext->setWifiError(true);
-  }
-  connected = connectedStatus;
+    else
+    {
+        wifi_ctx->mqtt_client->set_wifi_ready(false);
+        wifi_ctx->app_context->set_network_led_state(NetworkLedState::Off);
+        printf("[wifi] No valid connection.\n");
+        wifi_ctx->app_context->set_wifi_error(true);
+    }
+    connected = connected_status;
 }
 
-void handleConnectionRetry(WifiTaskContext* const ctx, const SystemConfig& config, bool& connected,
-                           uint32_t& lastConnectionAttempt)
+void handle_connection_retry(WifiTaskContext* const wifi_ctx,
+                             const SystemConfig&    config,
+                             bool&                  connected,
+                             uint32_t&              last_connection_attempt)
 {
-  const auto         now                       = Utils::getTimeSinceBoot();
-  constexpr uint32_t connectionRetryIntervalMs = 15'000;
+    const auto         now                          = utils::get_time_since_boot();
+    constexpr uint32_t connection_retry_interval_ms = 15'000;
 
-  if (now - lastConnectionAttempt < connectionRetryIntervalMs)
-  {
-    return;
-  }
-
-  printf("[WiFi] Retrying connection...\n");
-  ctx->appContext->setNetworkLedState(NetworkLedState::CONNECTING);
-  connected             = ctx->provisioner->connectSta(config.wifi);
-  lastConnectionAttempt = Utils::getTimeSinceBoot();
-
-  if (connected)
-  {
-    ctx->mqttClient->setWifiReady(true);
-    if (config.mqtt.enabled)
+    if (now - last_connection_attempt < connection_retry_interval_ms)
     {
-      (void)ctx->mqttClient->init(config.mqtt);
+        return;
     }
-    ctx->appContext->setNetworkLedState(NetworkLedState::CONNECTED);
-    ctx->appContext->setWifiError(false);
-  }
-  else
-  {
-    ctx->appContext->setNetworkLedState(NetworkLedState::OFF);
-    ctx->appContext->setWifiError(true);
-  }
+
+    printf("[wifi] Retrying connection...\n");
+    wifi_ctx->app_context->set_network_led_state(NetworkLedState::Connecting);
+    connected               = wifi_ctx->provisioner->connect_sta(config.wifi);
+    last_connection_attempt = utils::get_time_since_boot();
+
+    if (connected)
+    {
+        wifi_ctx->mqtt_client->set_wifi_ready(true);
+        if (config.mqtt.enabled)
+        {
+            (void)wifi_ctx->mqtt_client->init(config.mqtt);
+        }
+        wifi_ctx->app_context->set_network_led_state(NetworkLedState::Connected);
+        wifi_ctx->app_context->set_wifi_error(false);
+    }
+    else
+    {
+        wifi_ctx->app_context->set_network_led_state(NetworkLedState::Off);
+        wifi_ctx->app_context->set_wifi_error(true);
+    }
 }
 
 }  // namespace
 
-void wifiProvisionTask(void* const params)
+void wifi_provision_task(void* const params)
 {
-  auto* ctx = static_cast<WifiTaskContext*>(params);
-  if ((ctx == nullptr) or (ctx->provisioner == nullptr) or (ctx->mqttClient == nullptr)) [[unlikely]]
-  {
-    vTaskDelete(nullptr);
-  }
-
-  ctx->appContext->setNetworkLedState(NetworkLedState::CONNECTING);
-
-  SystemConfig config;
-  if (not FlashManager::loadConfig(config))
-  {
-    config = {};
-  }
-
-  bool connected = false;
-  handleInitialConnection(ctx, config, connected);
-
-  ctx->appContext->apActive = false;
-
-  uint32_t lastConnectionAttempt = Utils::getTimeSinceBoot();
-
-  while (true)
-  {
-    WifiCommand cmd{};
-    auto* const queue = ctx->appContext->wifiCommandQueue;
-    if ((queue != nullptr) and (xQueueReceive(queue, &cmd, pdMS_TO_TICKS(100)) == pdPASS))
+    auto* wifi_ctx = static_cast<WifiTaskContext*>(params);
+    if ((wifi_ctx == nullptr) or (wifi_ctx->provisioner == nullptr) or (wifi_ctx->mqtt_client == nullptr)) [[unlikely]]
     {
-      processWifiCommand(cmd, ctx, connected);
+        vTaskDelete(nullptr);
     }
 
-    if (not connected and not ctx->appContext->apActive and config.wifi.valid)
+    wifi_ctx->app_context->set_network_led_state(NetworkLedState::Connecting);
+
+    SystemConfig config;
+    if (not FlashManager::load_config(config))
     {
-      handleConnectionRetry(ctx, config, connected, lastConnectionAttempt);
+        config = {};
     }
 
-    vTaskDelay(pdMS_TO_TICKS(100));
-  }
+    bool connected = false;
+    handle_initial_connection(wifi_ctx, config, connected);
+
+    wifi_ctx->app_context->ap_active = false;
+
+    uint32_t last_connection_attempt = utils::get_time_since_boot();
+
+    while (true)
+    {
+        WifiCommand cmd{};
+        auto* const queue = wifi_ctx->app_context->wifi_command_queue;
+        if ((queue != nullptr) and (xQueueReceive(queue, &cmd, pdMS_TO_TICKS(100)) == pdPASS))
+        {
+            process_wifi_command(cmd, wifi_ctx, connected);
+        }
+
+        if (not connected and not wifi_ctx->app_context->ap_active and config.wifi.valid)
+        {
+            handle_connection_retry(wifi_ctx, config, connected, last_connection_attempt);
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
 }

@@ -1,3 +1,3 @@
 #pragma once
 
-void buttonTask(void* params);
+void button_task(void* params);

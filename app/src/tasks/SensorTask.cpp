@@ -1,13 +1,4 @@
 #include "SensorTask.hpp"
-#include "AppContext.hpp"
-#include "IrrigationController.hpp"
-#include "SensorController.hpp"
-
-#include "Common.hpp"
-#include "Config.hpp"
-#include "FlashManager.hpp"
-#include "MQTTClient.hpp"
-#include "Types.hpp"
 
 #include <FreeRTOS.h>
 #include <pico/stdlib.h>
@@ -19,285 +10,344 @@
 #include <cstdio>
 #include <cstring>
 
+#include "AppContext.hpp"
+#include "Common.hpp"
+#include "Config.hpp"
+#include "FlashManager.hpp"
+#include "IrrigationController.hpp"
+#include "MQTTClient.hpp"
+#include "SensorController.hpp"
+#include "Types.hpp"
+
 namespace
 {
 
-void logEnvironment(const SensorData& data)
+void log_environment(const SensorData& data)
 {
-  printf("  Environment: ");
-  if (not data.environment.isValid()) [[unlikely]]
-  {
-    printf("Unavailable\n");
-    return;
-  }
-  printf("Temp=%.1f°C, Humidity=%.1f%%, Pressure=%.1fhPa\n", data.environment.temperature, data.environment.humidity,
-         data.environment.pressure);
-}
-
-void logLight(const SensorData& data)
-{
-  printf("  Light: ");
-  if (not data.light.isValid()) [[unlikely]]
-  {
-    printf("Unavailable\n");
-    return;
-  }
-
-  printf("%.1f lux", data.light.lux);
-  if constexpr (Config::ENABLE_SERIAL_DEBUG)
-  {
-    printf(" (raw=%u)", data.light.rawValue);
-  }
-  printf("\n");
-}
-
-void logSoil(const SensorData& data)
-{
-  printf("  Soil Moisture: ");
-  if (not data.soil.isValid()) [[unlikely]]
-  {
-    printf("Error\n");
-    return;
-  }
-
-  const auto* soilStatus = "OK";
-  if (data.soil.isDry())
-  {
-    soilStatus = "DRY";
-  }
-  else if (data.soil.isWet())
-  {
-    soilStatus = "WET";
-  }
-
-  printf("%.1f%%", data.soil.percentage);
-  if constexpr (Config::ENABLE_SERIAL_DEBUG)
-  {
-    printf(" (raw=%u)", data.soil.rawValue);
-  }
-  printf(" - %s\n", soilStatus);
-}
-
-void logIrrigation(const IrrigationController& irrigationController)
-{
-  printf("  Irrigation: %s (Mode: %d)\n", irrigationController.isWatering() ? "ACTIVE" : "Idle",
-         static_cast<int>(irrigationController.getMode()));
-}
-
-void logWaterLevel(const SensorData& data)
-{
-  printf("  Water Level: ");
-  if (not data.water.isValid()) [[unlikely]]
-  {
-    printf("Unavailable\n");
-    return;
-  }
-
-  printf("%.0f%%\n", data.water.percentage);
-}
-
-void updateErrorLedFromData(AppContext& ctx, const SensorData& data)
-{
-  const auto waterLow   = data.water.isValid() and data.water.isLow();
-  const auto sensorsBad = (not data.environment.isValid()) or (not data.soil.isValid()) or (not data.water.isValid());
-  ctx.setSensorError(waterLow or sensorsBad);
-}
-
-auto handleSensorRead(const uint32_t now, SensorController& sensorController,
-                      IrrigationController& irrigationController, AppContext& ctx,
-                      const bool force = false) -> SensorData
-{
-  printf("[%u] Reading sensors...\n", now);
-
-  const auto data = sensorController.readAllSensors();
-
-  logEnvironment(data);
-  logLight(data);
-  logSoil(data);
-  logIrrigation(irrigationController);
-  logWaterLevel(data);
-  updateErrorLedFromData(ctx, data);
-
-  irrigationController.update(data);
-
-  const auto msg = AppMessage{
-    .type        = AppMessage::Type::SENSOR_DATA,
-    .sensorData  = data,
-    .isWatering  = irrigationController.isWatering(),
-    .forceUpdate = force,
-  };
-
-  if (ctx.sensorDataQueue != nullptr)
-  {
-    xQueueSend(ctx.sensorDataQueue, &msg, 0);
-  }
-
-  return data;
-}
-
-void handleWaterLevelError(const uint32_t now, uint32_t& lastSensorRead, bool& waterLevelError,
-                           SensorController& sensorController, IrrigationController& irrigationController,
-                           AppContext& ctx)
-{
-  const auto waterData = sensorController.readWaterLevel();
-  if (waterData.isValid() and not waterData.isLow())
-  {
-    waterLevelError = false;
-    const auto data = handleSensorRead(now, sensorController, irrigationController, ctx);
-    waterLevelError = (data.water.isValid() and data.water.isLow());
-  }
-  else
-  {
-    SensorData dummyData{};
-    dummyData.water = waterData;
-    logWaterLevel(dummyData);
-    updateErrorLedFromData(ctx, dummyData);
-  }
-  lastSensorRead = now;
-}
-
-void handleNormalSensorRead(const uint32_t now, uint32_t& lastSensorRead, bool& waterLevelError,
-                            SensorController& sensorController, IrrigationController& irrigationController,
-                            AppContext& ctx, bool force = false)
-{
-  const auto data = handleSensorRead(now, sensorController, irrigationController, ctx, force);
-  waterLevelError = (data.water.isValid() and data.water.isLow());
-  lastSensorRead  = now;
-}
-
-auto shouldPerformSensorRead(const uint32_t now, const uint32_t lastSensorRead, const uint32_t sensorReadInterval,
-                             const bool waterLevelError) -> bool
-{
-  if (waterLevelError)
-  {
-    constexpr uint32_t errorRetryIntervalMs = 15'000;
-    return (now - lastSensorRead >= errorRetryIntervalMs);
-  }
-  return (now - lastSensorRead >= sensorReadInterval);
-}
-
-void handleWateringStateChange(bool& wasWatering, const bool isWatering, const uint32_t now,
-                               uint32_t& scheduledReadTime, bool& pendingPostWateringRead, AppContext& ctx)
-{
-  if (wasWatering and not isWatering)
-  {
-    AppMessage msg;
-    msg.type = AppMessage::Type::ACTIVITY_LOG;
-    strncpy(msg.activityText.data(), "Irrigation finished", msg.activityText.size() - 1);
-    msg.activityText[msg.activityText.size() - 1] = '\0';
-    if (ctx.sensorDataQueue)
+    printf("  Environment: ");
+    if (not data.environment.is_valid()) [[unlikely]]
     {
-      xQueueSend(ctx.sensorDataQueue, &msg, 0);
+        printf("Unavailable\n");
+        return;
+    }
+    printf("Temp=%.1f°C, Humidity=%.1f%%, Pressure=%.1fhPa\n",
+           data.environment.temperature,
+           data.environment.humidity,
+           data.environment.pressure);
+}
+
+void log_light(const SensorData& data)
+{
+    printf("  Light: ");
+    if (not data.light.is_valid()) [[unlikely]]
+    {
+        printf("Unavailable\n");
+        return;
     }
 
-    scheduledReadTime       = now + 60'000;
-    pendingPostWateringRead = true;
-  }
-  else if (not wasWatering and isWatering)
-  {
-    AppMessage msg;
-    msg.type = AppMessage::Type::ACTIVITY_LOG;
-    strncpy(msg.activityText.data(), "Irrigation started", msg.activityText.size() - 1);
-    msg.activityText[msg.activityText.size() - 1] = '\0';
-    if (ctx.sensorDataQueue)
+    printf("%.1f lux", data.light.lux);
+    if constexpr (config::kEnableSerialDebug)
     {
-      xQueueSend(ctx.sensorDataQueue, &msg, 0);
+        printf(" (raw=%u)", data.light.raw_value);
     }
-  }
-  wasWatering = isWatering;
+    printf("\n");
 }
 
-void determineSensorReadNeeds(const uint32_t now, const uint32_t lastSensorRead, const uint32_t sensorReadInterval,
-                              const bool waterLevelError, bool& shouldRead, bool& onlyWaterLevel, bool& forceUpdate,
-                              const uint32_t scheduledReadTime, bool& pendingPostWateringRead,
-                              IrrigationController& irrigationController, MQTTClient& mqttClient)
+void log_soil(const SensorData& data)
 {
-  if (mqttClient.isUpdateRequested())
-  {
-    shouldRead  = true;
-    forceUpdate = true;
-    mqttClient.clearUpdateRequest();
-  }
-  else
-  {
-    const bool isManualMode = (irrigationController.getMode() == IrrigationMode::MANUAL);
-    if (not isManualMode)
+    printf("  Soil Moisture: ");
+    if (not data.soil.is_valid()) [[unlikely]]
     {
-      shouldRead     = shouldPerformSensorRead(now, lastSensorRead, sensorReadInterval, waterLevelError);
-      onlyWaterLevel = waterLevelError and (now - lastSensorRead >= 15'000);
+        printf("Error\n");
+        return;
     }
 
-    if (pendingPostWateringRead and now >= scheduledReadTime)
+    const auto* soil_status = "OK";
+    if (data.soil.is_dry())
     {
-      shouldRead              = true;
-      onlyWaterLevel          = false;
-      pendingPostWateringRead = false;
+        soil_status = "DRY";
     }
-  }
+    else if (data.soil.is_wet())
+    {
+        soil_status = "WET";
+    }
+
+    printf("%.1f%%", data.soil.percentage);
+    if constexpr (config::kEnableSerialDebug)
+    {
+        printf(" (raw=%u)", data.soil.raw_value);
+    }
+    printf(" - %s\n", soil_status);
+}
+
+void log_irrigation(const IrrigationController& irrigation_controller)
+{
+    printf("  Irrigation: %s (Mode: %d)\n",
+           irrigation_controller.is_watering() ? "ACTIVE" : "Idle",
+           static_cast<int>(irrigation_controller.get_mode()));
+}
+
+void log_water_level(const SensorData& data)
+{
+    printf("  Water Level: ");
+    if (not data.water.is_valid()) [[unlikely]]
+    {
+        printf("Unavailable\n");
+        return;
+    }
+
+    printf("%.0f%%\n", data.water.percentage);
+}
+
+void update_error_led_from_data(AppContext& ctx, const SensorData& data)
+{
+    const auto water_low = data.water.is_valid() and data.water.is_low();
+    const auto sensors_bad =
+        (not data.environment.is_valid()) or (not data.soil.is_valid()) or (not data.water.is_valid());
+    ctx.set_sensor_error(water_low or sensors_bad);
+}
+
+SensorData handle_sensor_read(const uint32_t        now,
+                              SensorController&     sensor_controller,
+                              IrrigationController& irrigation_controller,
+                              AppContext&           ctx,
+                              const bool            force = false)
+{
+    printf("[%u] Reading sensors...\n", now);
+
+    const auto data = sensor_controller.read_all_sensors();
+
+    log_environment(data);
+    log_light(data);
+    log_soil(data);
+    log_irrigation(irrigation_controller);
+    log_water_level(data);
+    update_error_led_from_data(ctx, data);
+
+    irrigation_controller.update(data);
+
+    const auto msg = AppMessage{
+        .type         = AppMessage::MessageType::SensorData,
+        .sensor_data  = data,
+        .is_watering  = irrigation_controller.is_watering(),
+        .force_update = force,
+    };
+
+    if (ctx.sensor_data_queue != nullptr)
+    {
+        xQueueSend(ctx.sensor_data_queue, &msg, 0);
+    }
+
+    return data;
+}
+
+void handle_water_level_error(const uint32_t        now,
+                              uint32_t&             last_sensor_read,
+                              bool&                 water_level_error,
+                              SensorController&     sensor_controller,
+                              IrrigationController& irrigation_controller,
+                              AppContext&           ctx)
+{
+    const auto water_data = sensor_controller.read_water_level();
+    if (water_data.is_valid() and not water_data.is_low())
+    {
+        water_level_error = false;
+        const auto data   = handle_sensor_read(now, sensor_controller, irrigation_controller, ctx);
+        water_level_error = (data.water.is_valid() and data.water.is_low());
+    }
+    else
+    {
+        SensorData dummy_data{};
+        dummy_data.water = water_data;
+        log_water_level(dummy_data);
+        update_error_led_from_data(ctx, dummy_data);
+    }
+    last_sensor_read = now;
+}
+
+void handle_normal_sensor_read(const uint32_t        now,
+                               uint32_t&             last_sensor_read,
+                               bool&                 water_level_error,
+                               SensorController&     sensor_controller,
+                               IrrigationController& irrigation_controller,
+                               AppContext&           ctx,
+                               bool                  force = false)
+{
+    const auto data   = handle_sensor_read(now, sensor_controller, irrigation_controller, ctx, force);
+    water_level_error = (data.water.is_valid() and data.water.is_low());
+    last_sensor_read  = now;
+}
+
+bool should_perform_sensor_read(const uint32_t now,
+                                const uint32_t last_sensor_read,
+                                const uint32_t sensor_read_interval,
+                                const bool     water_level_error)
+{
+    if (water_level_error)
+    {
+        constexpr uint32_t error_retry_interval_ms = 15'000;
+        return (now - last_sensor_read >= error_retry_interval_ms);
+    }
+    return (now - last_sensor_read >= sensor_read_interval);
+}
+
+void handle_watering_state_change(bool&          was_watering,
+                                  const bool     is_watering,
+                                  const uint32_t now,
+                                  uint32_t&      scheduled_read_time,
+                                  bool&          pending_post_watering_read,
+                                  AppContext&    ctx)
+{
+    if (was_watering and not is_watering)
+    {
+        AppMessage msg;
+        msg.type = AppMessage::MessageType::ActivityLog;
+        strncpy(msg.activity_text.data(), "Irrigation finished", msg.activity_text.size() - 1);
+        msg.activity_text[msg.activity_text.size() - 1] = '\0';
+        if (ctx.sensor_data_queue)
+        {
+            xQueueSend(ctx.sensor_data_queue, &msg, 0);
+        }
+
+        scheduled_read_time        = now + 60'000;
+        pending_post_watering_read = true;
+    }
+    else if (not was_watering and is_watering)
+    {
+        AppMessage msg;
+        msg.type = AppMessage::MessageType::ActivityLog;
+        strncpy(msg.activity_text.data(), "Irrigation started", msg.activity_text.size() - 1);
+        msg.activity_text[msg.activity_text.size() - 1] = '\0';
+        if (ctx.sensor_data_queue)
+        {
+            xQueueSend(ctx.sensor_data_queue, &msg, 0);
+        }
+    }
+    was_watering = is_watering;
+}
+
+void determine_sensor_read_needs(const uint32_t        now,
+                                 const uint32_t        last_sensor_read,
+                                 const uint32_t        sensor_read_interval,
+                                 const bool            water_level_error,
+                                 bool&                 should_read,
+                                 bool&                 only_water_level,
+                                 bool&                 force_update,
+                                 const uint32_t        scheduled_read_time,
+                                 bool&                 pending_post_watering_read,
+                                 IrrigationController& irrigation_controller,
+                                 MQTTClient&           mqtt_client)
+{
+    if (mqtt_client.is_update_requested())
+    {
+        should_read  = true;
+        force_update = true;
+        mqtt_client.clear_update_request();
+    }
+    else
+    {
+        const bool is_manual_mode = (irrigation_controller.get_mode() == IrrigationMode::Manual);
+        if (not is_manual_mode)
+        {
+            should_read = should_perform_sensor_read(now, last_sensor_read, sensor_read_interval, water_level_error);
+            only_water_level = water_level_error and (now - last_sensor_read >= 15'000);
+        }
+
+        if (pending_post_watering_read and now >= scheduled_read_time)
+        {
+            should_read                = true;
+            only_water_level           = false;
+            pending_post_watering_read = false;
+        }
+    }
 }
 
 }  // namespace
 
-void sensorTask(void* const params)
+void sensor_task(void* const params)
 {
-  auto& taskCtx              = *static_cast<SensorTaskContext*>(params);
-  auto& appCtx               = *taskCtx.appContext;
-  auto& sensorController     = *taskCtx.sensorController;
-  auto& irrigationController = *taskCtx.irrigationController;
-  auto& mqttClient           = *taskCtx.mqttClient;
+    auto& task_ctx              = *static_cast<SensorTaskContext*>(params);
+    auto& app_ctx               = *task_ctx.app_context;
+    auto& sensor_controller     = *task_ctx.sensor_controller;
+    auto& irrigation_controller = *task_ctx.irrigation_controller;
+    auto& mqtt_client           = *task_ctx.mqtt_client;
 
-  SystemConfig config;
-  if (not FlashManager::loadConfig(config)) [[unlikely]]
-  {
-    config = {};
-  }
-
-  auto sensorReadInterval = config.sensorReadIntervalMs;
-  if (sensorReadInterval == 0)
-  {
-    sensorReadInterval = Config::DEFAULT_SENSOR_READ_INTERVAL_MS;
-  }
-
-  auto               lastSensorRead   = sensorReadInterval;
-  constexpr uint32_t sensorTaskTickMs = 100;
-
-  bool     wasWatering             = false;
-  uint32_t scheduledReadTime       = 0;
-  bool     pendingPostWateringRead = false;
-  bool     waterLevelError         = false;
-
-  while (true)
-  {
-    const auto now        = Utils::getTimeSinceBoot();
-    const auto isWatering = irrigationController.isWatering();
-    appCtx.setActivityLedState(isWatering);
-
-    handleWateringStateChange(wasWatering, isWatering, now, scheduledReadTime, pendingPostWateringRead, appCtx);
-
-    bool shouldRead     = false;
-    bool onlyWaterLevel = false;
-    bool forceUpdate    = false;
-
-    determineSensorReadNeeds(now, lastSensorRead, sensorReadInterval, waterLevelError, shouldRead, onlyWaterLevel,
-                             forceUpdate, scheduledReadTime, pendingPostWateringRead, irrigationController, mqttClient);
-
-    if (shouldRead)
+    SystemConfig config;
+    if (not FlashManager::load_config(config)) [[unlikely]]
     {
-      appCtx.setActivityLedState(true);
-
-      if (onlyWaterLevel)
-      {
-        handleWaterLevelError(now, lastSensorRead, waterLevelError, sensorController, irrigationController, appCtx);
-      }
-      else
-      {
-        handleNormalSensorRead(now, lastSensorRead, waterLevelError, sensorController, irrigationController, appCtx,
-                               forceUpdate);
-      }
-
-      appCtx.setActivityLedState(irrigationController.isWatering());
+        config = {};
     }
 
-    vTaskDelay(pdMS_TO_TICKS(sensorTaskTickMs));
-  }
+    auto sensor_read_interval = config.sensor_read_interval_ms;
+    if (sensor_read_interval == 0)
+    {
+        sensor_read_interval = config::kDefaultSensorReadIntervalMs;
+    }
+
+    auto               last_sensor_read    = sensor_read_interval;
+    constexpr uint32_t sensor_task_tick_ms = 100;
+
+    bool     was_watering               = false;
+    uint32_t scheduled_read_time        = 0;
+    bool     pending_post_watering_read = false;
+    bool     water_level_error          = false;
+
+    while (true)
+    {
+        const auto now         = utils::get_time_since_boot();
+        const auto is_watering = irrigation_controller.is_watering();
+        app_ctx.set_activity_led_state(is_watering);
+
+        handle_watering_state_change(was_watering,
+                                     is_watering,
+                                     now,
+                                     scheduled_read_time,
+                                     pending_post_watering_read,
+                                     app_ctx);
+
+        bool should_read      = false;
+        bool only_water_level = false;
+        bool force_update     = false;
+
+        determine_sensor_read_needs(now,
+                                    last_sensor_read,
+                                    sensor_read_interval,
+                                    water_level_error,
+                                    should_read,
+                                    only_water_level,
+                                    force_update,
+                                    scheduled_read_time,
+                                    pending_post_watering_read,
+                                    irrigation_controller,
+                                    mqtt_client);
+
+        if (should_read)
+        {
+            app_ctx.set_activity_led_state(true);
+
+            if (only_water_level)
+            {
+                handle_water_level_error(now,
+                                         last_sensor_read,
+                                         water_level_error,
+                                         sensor_controller,
+                                         irrigation_controller,
+                                         app_ctx);
+            }
+            else
+            {
+                handle_normal_sensor_read(now,
+                                          last_sensor_read,
+                                          water_level_error,
+                                          sensor_controller,
+                                          irrigation_controller,
+                                          app_ctx,
+                                          force_update);
+            }
+
+            app_ctx.set_activity_led_state(irrigation_controller.is_watering());
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(sensor_task_tick_ms));
+    }
 }

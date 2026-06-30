@@ -1,13 +1,12 @@
 #pragma once
 
 #include "AppContext.hpp"
-
 #include "MQTTClient.hpp"
 
 struct NetworkTaskContext
 {
-  MQTTClient* mqttClient;
-  AppContext* appContext;
+    MQTTClient* mqtt_client;
+    AppContext* app_context;
 };
 
-void networkTask(void* params);
+void network_task(void* params);

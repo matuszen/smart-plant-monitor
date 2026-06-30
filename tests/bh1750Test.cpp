@@ -1,89 +1,89 @@
-#include <array>
-#include <cstdint>
-#include <cstdio>
-
 #include <hardware/gpio.h>
 #include <hardware/i2c.h>
 #include <hardware/structs/io_bank0.h>
-#include <memory>
 #include <pico/stdio.h>
 #include <pico/time.h>
+
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
 
 namespace
 {
 
-inline constexpr i2c_inst_t* I2C_PORT    = i2c0;
-inline constexpr uint32_t    I2C_BAUD    = 400'000;
-inline constexpr uint8_t     I2C_SDA_PIN = 4;
-inline constexpr uint8_t     I2C_SCL_PIN = 5;
+inline constexpr i2c_inst_t* kI2cPort   = i2c0;
+inline constexpr uint32_t    kI2cBaud   = 400'000;
+inline constexpr uint8_t     kI2cSdaPin = 4;
+inline constexpr uint8_t     kI2cSclPin = 5;
 
-inline constexpr uint8_t BH1750_ADDR = 0x23;
+inline constexpr uint8_t kBh1750Addr = 0x23;
 
-inline constexpr uint8_t BH1750_POWER_ON                 = 0x01;
-inline constexpr uint8_t BH1750_RESET                    = 0x07;
-inline constexpr uint8_t BH1750_CONTINUOUS_HIGH_RES_MODE = 0x10;
+inline constexpr uint8_t kBh1750PowerOn               = 0x01;
+inline constexpr uint8_t kBh1750Reset                 = 0x07;
+inline constexpr uint8_t kBh1750ContinuousHighResMode = 0x10;
 
-inline constexpr float CORRECTION_FACTOR = 1.0F;
+inline constexpr float kCorrectionFactor = 1.0F;
 
-void setupHardware()
+void setup_hardware()
 {
-  stdio_init_all();
+    stdio_init_all();
 
-  i2c_init(I2C_PORT, I2C_BAUD);
+    i2c_init(kI2cPort, kI2cBaud);
 
-  gpio_set_function(I2C_SDA_PIN, GPIO_FUNC_I2C);
-  gpio_set_function(I2C_SCL_PIN, GPIO_FUNC_I2C);
+    gpio_set_function(kI2cSdaPin, GPIO_FUNC_I2C);
+    gpio_set_function(kI2cSclPin, GPIO_FUNC_I2C);
 
-  gpio_pull_up(I2C_SDA_PIN);
-  gpio_pull_up(I2C_SCL_PIN);
+    gpio_pull_up(kI2cSdaPin);
+    gpio_pull_up(kI2cSclPin);
 }
 
-void bh1750Init()
+void bh1750_init()
 {
-  auto buffer = std::make_unique<uint8_t>();
+    auto buffer = std::make_unique<uint8_t>();
 
-  *buffer = BH1750_POWER_ON;
-  i2c_write_blocking(I2C_PORT, BH1750_ADDR, buffer.get(), 1, false);
+    *buffer = kBh1750PowerOn;
+    i2c_write_blocking(kI2cPort, kBh1750Addr, buffer.get(), 1, false);
 
-  *buffer = BH1750_CONTINUOUS_HIGH_RES_MODE;
-  i2c_write_blocking(I2C_PORT, BH1750_ADDR, buffer.get(), 1, false);
+    *buffer = kBh1750ContinuousHighResMode;
+    i2c_write_blocking(kI2cPort, kBh1750Addr, buffer.get(), 1, false);
 
-  sleep_ms(200);
+    sleep_ms(200);
 }
 
-auto bh1750ReadLux() -> float
+float bh1750_read_lux()
 {
-  std::array<uint8_t, 2> buffer{};
+    std::array<uint8_t, 2> buffer{};
 
-  const auto count = i2c_read_blocking(I2C_PORT, BH1750_ADDR, buffer.data(), 2, false);
-  if (count != 2)
-  {
-    printf("Error reading I2C!\n");
-    return -1.0F;
-  }
+    const auto count = i2c_read_blocking(kI2cPort, kBh1750Addr, buffer.data(), 2, false);
+    if (count != 2)
+    {
+        printf("Error reading I2C!\n");
+        return -1.0F;
+    }
 
-  const auto val = (static_cast<uint16_t>(buffer[0]) << 8) | buffer[1];
-  return (static_cast<float>(val) / 1.2F) * CORRECTION_FACTOR;
+    const auto val = (static_cast<uint16_t>(buffer[0]) << 8) | buffer[1];
+    return (static_cast<float>(val) / 1.2F) * kCorrectionFactor;
 }
 
 }  // namespace
 
-auto main() -> int
+int main()
 {
-  setupHardware();
-  sleep_ms(5'000);
-  bh1750Init();
-  printf("Starting light sensor test...\n");
+    setup_hardware();
+    sleep_ms(5'000);
+    bh1750_init();
+    printf("Starting light sensor test...\n");
 
-  while (true)
-  {
-    const auto lux = bh1750ReadLux();
-    if (lux >= 0.0F)
+    while (true)
     {
-      printf("Light intensity: %.2f lux\n", lux);
+        const auto lux = bh1750_read_lux();
+        if (lux >= 0.0F)
+        {
+            printf("Light intensity: %.2f lux\n", lux);
+        }
+        sleep_ms(1'000);
     }
-    sleep_ms(1'000);
-  }
 
-  return 0;
+    return 0;
 }

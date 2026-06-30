@@ -16,6 +16,8 @@ Index:
 Diagnostics:
   UnusedIncludes: Strict
   MissingIncludes: None
+  Suppress:
+    - -Wold-style-cast
   ClangTidy:
     FastCheckFilter: Strict
 

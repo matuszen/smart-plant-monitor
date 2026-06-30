@@ -1,17 +1,4 @@
 #include "TaskEntry.hpp"
-#include "AppContext.hpp"
-#include "ButtonTask.hpp"
-#include "ConnectionController.hpp"
-#include "IrrigationController.hpp"
-#include "LedTask.hpp"
-#include "NetworkTask.hpp"
-#include "SensorController.hpp"
-#include "SensorTask.hpp"
-#include "TaskConfig.hpp"
-#include "WifiTask.hpp"
-
-#include "Config.hpp"
-#include "MQTTClient.hpp"
 
 #include <FreeRTOS.h>
 #include <hardware/gpio.h>
@@ -24,104 +11,123 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "AppContext.hpp"
+#include "ButtonTask.hpp"
+#include "Config.hpp"
+#include "ConnectionController.hpp"
+#include "IrrigationController.hpp"
+#include "LedTask.hpp"
+#include "MQTTClient.hpp"
+#include "NetworkTask.hpp"
+#include "SensorController.hpp"
+#include "SensorTask.hpp"
+#include "TaskConfig.hpp"
+#include "WifiTask.hpp"
+
 namespace
 {
 
-void initUserInterfacePins()
+void init_user_interface_pins()
 {
-  gpio_init(Config::LED_STATUS_PIN);
-  gpio_init(Config::LED_NETWORK_PIN);
-  gpio_init(Config::LED_ERROR_PIN);
+    gpio_init(config::kLedStatusPin);
+    gpio_init(config::kLedNetworkPin);
+    gpio_init(config::kLedErrorPin);
 
-  gpio_set_dir(Config::LED_STATUS_PIN, GPIO_OUT);
-  gpio_set_dir(Config::LED_NETWORK_PIN, GPIO_OUT);
-  gpio_set_dir(Config::LED_ERROR_PIN, GPIO_OUT);
+    gpio_set_dir(config::kLedStatusPin, GPIO_OUT);
+    gpio_set_dir(config::kLedNetworkPin, GPIO_OUT);
+    gpio_set_dir(config::kLedErrorPin, GPIO_OUT);
 
-  gpio_put(Config::LED_STATUS_PIN, false);
-  gpio_put(Config::LED_NETWORK_PIN, false);
-  gpio_put(Config::LED_ERROR_PIN, false);
+    gpio_put(config::kLedStatusPin, false);
+    gpio_put(config::kLedNetworkPin, false);
+    gpio_put(config::kLedErrorPin, false);
 
-  gpio_init(Config::BUTTON_PIN);
-  gpio_set_dir(Config::BUTTON_PIN, GPIO_IN);
-  gpio_pull_down(Config::BUTTON_PIN);
+    gpio_init(config::kButtonPin);
+    gpio_set_dir(config::kButtonPin, GPIO_IN);
+    gpio_pull_down(config::kButtonPin);
 }
 
-void blinkErrorBlocking(const uint8_t times, const uint32_t onMs = 150, const uint32_t offMs = 150)
+void blink_error_blocking(const uint8_t times, const uint32_t on_ms = 150, const uint32_t off_ms = 150)
 {
-  for (uint8_t i = 0; i < times; ++i)
-  {
-    gpio_put(Config::LED_ERROR_PIN, true);
-    sleep_ms(onMs);
-    gpio_put(Config::LED_ERROR_PIN, false);
-    sleep_ms(offMs);
-  }
+    for (uint8_t i = 0; i < times; ++i)
+    {
+        gpio_put(config::kLedErrorPin, true);
+        sleep_ms(on_ms);
+        gpio_put(config::kLedErrorPin, false);
+        sleep_ms(off_ms);
+    }
 }
 
-void irrigationTask(void* const params)
+void irrigation_task(void* const params)
 {
-  auto& irrigationController = *static_cast<IrrigationController*>(params);
-  while (true)
-  {
-    watchdog_update();
-    irrigationController.checkWateringTimeout();
+    auto& irrigation_controller = *static_cast<IrrigationController*>(params);
+    while (true)
+    {
+        watchdog_update();
+        irrigation_controller.check_watering_timeout();
 
-    const auto sleepMs     = irrigationController.nextSleepHintMs();
-    const auto actualSleep = std::min(sleepMs, static_cast<uint32_t>(2'000));
+        const auto sleep_ms_value = irrigation_controller.next_sleep_hint_ms();
+        const auto actual_sleep   = std::min(sleep_ms_value, static_cast<uint32_t>(2'000));
 
-    vTaskDelay(pdMS_TO_TICKS(actualSleep));
-  }
+        vTaskDelay(pdMS_TO_TICKS(actual_sleep));
+    }
 }
 
 }  // namespace
 
-void startAppTasks(IrrigationController& irrigationController, MQTTClient& mqttClient,
-                   ConnectionController& connectionController)
+void start_app_tasks(IrrigationController& irrigation_controller,
+                     MQTTClient&           mqtt_client,
+                     ConnectionController& connection_controller)
 {
-  initUserInterfacePins();
+    init_user_interface_pins();
 
-  blinkErrorBlocking(3);
+    blink_error_blocking(3);
 
-  static auto appContext = AppContext{
-    .wifiCommandQueue = xQueueCreate(2, sizeof(WifiCommand)),
-    .sensorDataQueue  = xQueueCreate(5, sizeof(AppMessage)),
-    .ledStateMutex    = xSemaphoreCreateMutex(),
-  };
+    static auto app_context = AppContext{
+        .wifi_command_queue = xQueueCreate(2, sizeof(WifiCommand)),
+        .sensor_data_queue  = xQueueCreate(5, sizeof(AppMessage)),
+        .led_state_mutex    = xSemaphoreCreateMutex(),
+        .led_state          = LedSharedState{},
+    };
 
-  if ((appContext.ledStateMutex == nullptr) or (appContext.wifiCommandQueue == nullptr) or
-      (appContext.sensorDataQueue == nullptr)) [[unlikely]]
-  {
-    printf("[AppTasks] Failed to create synchronization primitives\n");
-  }
+    if ((app_context.led_state_mutex == nullptr) or (app_context.wifi_command_queue == nullptr) or
+        (app_context.sensor_data_queue == nullptr)) [[unlikely]]
+    {
+        printf("[AppTasks] Failed to create synchronization primitives\n");
+    }
 
-  static auto wifiCtx = WifiTaskContext{
-    .provisioner = &connectionController,
-    .mqttClient  = &mqttClient,
-    .appContext  = &appContext,
-  };
+    static auto wifi_ctx = WifiTaskContext{
+        .provisioner = &connection_controller,
+        .mqtt_client = &mqtt_client,
+        .app_context = &app_context,
+    };
 
-  static auto networkCtx = NetworkTaskContext{
-    .mqttClient = &mqttClient,
-    .appContext = &appContext,
-  };
+    static auto network_ctx = NetworkTaskContext{
+        .mqtt_client = &mqtt_client,
+        .app_context = &app_context,
+    };
 
-  static auto sensorCtx = SensorTaskContext{
-    .sensorController     = mqttClient.getSensorController(),
-    .irrigationController = &irrigationController,
-    .appContext           = &appContext,
-    .mqttClient           = &mqttClient,
-  };
+    static auto sensor_ctx = SensorTaskContext{
+        .sensor_controller     = mqtt_client.get_sensor_controller(),
+        .irrigation_controller = &irrigation_controller,
+        .app_context           = &app_context,
+        .mqtt_client           = &mqtt_client,
+    };
 
-  xTaskCreate(wifiProvisionTask, "wifiProv", WIFI_PROV_STACK, &wifiCtx, WIFI_PROV_PRIORITY, nullptr);
+    xTaskCreate(wifi_provision_task, "wifi_prov", kWifiProvStack, &wifi_ctx, kWifiProvPriority, nullptr);
 
-  xTaskCreate(buttonTask, "button", BUTTON_TASK_STACK, &appContext, BUTTON_TASK_PRIORITY, nullptr);
-  xTaskCreate(ledTask, "leds", LED_TASK_STACK, &appContext, LED_TASK_PRIORITY, nullptr);
+    xTaskCreate(button_task, "button", kButtonTaskStack, &app_context, kButtonTaskPriority, nullptr);
+    xTaskCreate(led_task, "leds", kLedTaskStack, &app_context, kLedTaskPriority, nullptr);
 
-  xTaskCreate(sensorTask, "sensorTask", SENSOR_TASK_STACK, &sensorCtx, SENSOR_TASK_PRIORITY, nullptr);
-  xTaskCreate(networkTask, "networkTask", NETWORK_TASK_STACK, &networkCtx, NETWORK_TASK_PRIORITY, nullptr);
+    xTaskCreate(sensor_task, "sensor_task", kSensorTaskStack, &sensor_ctx, kSensorTaskPriority, nullptr);
+    xTaskCreate(network_task, "network_task", kNetworkTaskStack, &network_ctx, kNetworkTaskPriority, nullptr);
 
-  xTaskCreate(irrigationTask, "irrigationTask", IRRIGATION_TASK_STACK, &irrigationController, IRRIGATION_TASK_PRIORITY,
-              nullptr);
+    xTaskCreate(irrigation_task,
+                "irrigation_task",
+                kIrrigationTaskStack,
+                &irrigation_controller,
+                kIrrigationTaskPriority,
+                nullptr);
 
-  printf("[AppTasks] Starting FreeRTOS scheduler\n");
-  vTaskStartScheduler();
+    printf("[AppTasks] Starting FreeRTOS scheduler\n");
+    vTaskStartScheduler();
 }

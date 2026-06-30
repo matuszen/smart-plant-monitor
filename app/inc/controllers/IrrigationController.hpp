@@ -1,60 +1,59 @@
 #pragma once
 
-#include "SensorController.hpp"
-
-#include "Config.hpp"
-#include "Types.hpp"
-
 #include <FreeRTOS.h>
 #include <semphr.h>
 
 #include <cstdint>
 
+#include "Config.hpp"
+#include "SensorController.hpp"
+#include "Types.hpp"
+
 class IrrigationController final
 {
 public:
-  explicit IrrigationController(SensorController& sensorController);
-  ~IrrigationController();
+    explicit IrrigationController(SensorController& sensor_controller);
+    ~IrrigationController();
 
-  IrrigationController(const IrrigationController&)                    = delete;
-  auto operator=(const IrrigationController&) -> IrrigationController& = delete;
-  IrrigationController(IrrigationController&&)                         = delete;
-  auto operator=(IrrigationController&&) -> IrrigationController&      = delete;
+    IrrigationController(const IrrigationController&)            = delete;
+    IrrigationController& operator=(const IrrigationController&) = delete;
+    IrrigationController(IrrigationController&&)                 = delete;
+    IrrigationController& operator=(IrrigationController&&)      = delete;
 
-  auto init() -> bool;
-  void update(const SensorData& sensorData);
-  void checkWateringTimeout();
+    bool init();
+    void update(const SensorData& sensor_data);
+    void check_watering_timeout();
 
-  void startWatering(uint32_t durationMs = Config::DEFAULT_WATERING_DURATION_MS);
-  void stopWatering();
+    void start_watering(uint32_t duration_ms = config::kDefaultWateringDurationMs);
+    void stop_watering();
 
-  void setMode(IrrigationMode mode);
-  auto getMode() const -> IrrigationMode;
+    void           set_mode(IrrigationMode mode);
+    IrrigationMode get_mode() const;
 
-  auto isWatering() const -> bool;
+    bool is_watering() const;
 
-  auto isInitialized() const -> bool;
+    bool is_initialized() const;
 
-  auto nextSleepHintMs() const -> uint32_t;
+    uint32_t next_sleep_hint_ms() const;
 
 private:
-  bool              initialized_        = false;
-  bool              isWatering_         = false;
-  float             lastSoilPercentage_ = Config::SOIL_MOISTURE_WET_THRESHOLD;
-  uint32_t          wateringStartTime_  = 0;
-  uint32_t          lastWateringTime_   = 0;
-  uint32_t          wateringDuration_   = Config::DEFAULT_WATERING_DURATION_MS;
-  uint32_t          sleepHintMs_        = Config::IRRIGATION_ACTIVE_TICK_MS;
-  IrrigationMode    mode_               = IrrigationMode::EVAPOTRANSPIRATION;
-  SemaphoreHandle_t mutex_              = nullptr;
-  SensorController& sensorController_;
-  SensorData        lastSensorData_;
+    bool              initialized_          = false;
+    bool              is_watering_          = false;
+    float             last_soil_percentage_ = config::kSoilMoistureWetThreshold;
+    uint32_t          watering_start_time_  = 0;
+    uint32_t          last_watering_time_   = 0;
+    uint32_t          watering_duration_    = config::kDefaultWateringDurationMs;
+    uint32_t          sleep_hint_ms_        = config::kIrrigationActiveTickMs;
+    IrrigationMode    mode_                 = IrrigationMode::Evapotranspiration;
+    SemaphoreHandle_t mutex_                = nullptr;
+    SensorController& sensor_controller_;
+    SensorData        last_sensor_data_;
 
-  auto        canStartWatering() const -> bool;
-  auto        shouldStartWatering() const -> bool;
-  static void activateWaterPump(bool enable);
+    bool        can_start_watering() const;
+    bool        should_start_watering() const;
+    static void activate_water_pump(bool enable);
 
-  void        handleHumidityBasedMode(const SensorData& data);
-  void        handleEvapotranspirationMode(const SensorData& data);
-  static auto computeEvapoLossPerHour(const EnvironmentData& env) -> float;
+    void         handle_humidity_based_mode(const SensorData& data);
+    void         handle_evapotranspiration_mode(const SensorData& data);
+    static float compute_evapo_loss_per_hour(const EnvironmentData& env);
 };

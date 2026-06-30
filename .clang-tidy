@@ -23,7 +23,7 @@ Checks: >
   -cppcoreguidelines-owning-memory
 
 WarningsAsErrors: ''
-HeaderFilterRegex: '^(src|include|tests)/'
+HeaderFilterRegex: '^(app|config|network|sensors|tests|utils|web)/'
 
 CheckOptions:
   - key: readability-identifier-naming.NamespaceCase
@@ -42,6 +42,8 @@ CheckOptions:
 
   - key: readability-identifier-naming.FunctionCase
     value: lower_case
+  - key: readability-identifier-naming.FunctionIgnoredRegexp
+    value: '^vApplication.*Hook$'
   - key: readability-identifier-naming.MethodCase
     value: lower_case
 
@@ -84,6 +86,8 @@ CheckOptions:
 
   - key: readability-identifier-naming.MacroDefinitionCase
     value: UPPER_CASE
+  - key: readability-identifier-naming.MacroDefinitionIgnoredRegexp
+    value: '^(config|port|INCLUDE_).*'
 
   - key: readability-identifier-naming.TemplateParameterCase
     value: CamelCase

@@ -1,12 +1,4 @@
 #include "ConnectionController.hpp"
-#include "SensorController.hpp"
-
-#include "Common.hpp"
-#include "Config.hpp"
-#include "FlashManager.hpp"
-#include "Types.hpp"
-#include "WifiDriver.hpp"
-#include "web/provision_page.html"
 
 #include <FreeRTOS.h>
 #include <boards/pico2_w.h>
@@ -27,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
@@ -38,474 +31,473 @@
 #include <string_view>
 #include <type_traits>
 
+#include "Common.hpp"
+#include "Config.hpp"
+#include "FlashManager.hpp"
+#include "SensorController.hpp"
+#include "Types.hpp"
+#include "WifiDriver.hpp"
+#include "web/provision_page.html"
+
 namespace
 {
 
-inline constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS{30'000};
+inline constexpr uint32_t kWifiConnectTimeoutMs = 30'000;
 
-void percentDecode(const std::span<char> str)
+bool send_all(const int32_t client, const std::span<const char> data)
 {
-  size_t r = 0;
-  size_t w = 0;
-  while (r < str.size() and str[r] != '\0')
-  {
-    if (str[r] == '+')
+    size_t sent = 0;
+    while (sent < data.size())
     {
-      str[w++] = ' ';
-      ++r;
+        const auto remaining  = data.subspan(sent);
+        const auto chunk_size = std::min(remaining.size(), 1'024U);
+        const auto rc         = lwip_send(client, remaining.data(), chunk_size, 0);
+        if (rc < 0)
+        {
+            printf("[wifi] send failed (%d) after %zu/%zu bytes\n", rc, sent, data.size());
+            return false;
+        }
+        sent += static_cast<size_t>(rc);
     }
-    else if (str[r] == '%' and (r + 2 < str.size()) and std::isxdigit(static_cast<unsigned char>(str[r + 1])) and
-             std::isxdigit(static_cast<unsigned char>(str[r + 2])))
+    return true;
+}
+
+void send_response(const int32_t client, const std::string_view body, const char* const content_type = "text/html")
+{
+    printf("[wifi] Sending response (%zu bytes)...\n", body.size());
+    std::array<char, 256> header{};
+    const auto            len =
+        std::snprintf(header.data(),
+                      header.size(),
+                      "HTTP/1.1 200 OK\r\n_content-Type: %s\r\n_content-Length: %zu\r\n_connection: close\r\n\r\n",
+                      content_type,
+                      body.size());
+
+    const auto header_ok = send_all(client, std::span<const char>(header.data(), static_cast<size_t>(len)));
+    const auto body_ok   = body.empty() ? true : send_all(client, std::span<const char>(body.data(), body.size()));
+
+    if (header_ok and body_ok)
     {
-      const std::array<char, 3> hex{
-        {str[r + 1], str[r + 2], '\0'}
-      };
-      str[w++]  = static_cast<char>(strtol(hex.data(), nullptr, 16));
-      r        += 3;
+        printf("[wifi] Response sent\n");
     }
     else
     {
-      str[w++] = str[r++];
+        printf("[wifi] Response incomplete\n");
     }
-  }
-  if (w < str.size())
-  {
-    str[w] = '\0';
-  }
 }
 
-auto sendAll(const int32_t client, const std::span<const char> data) -> bool
+std::string config_to_json(const SystemConfig& cfg)
 {
-  size_t sent = 0;
-  while (sent < data.size())
-  {
-    const auto remaining = data.subspan(sent);
-    const auto chunkSize = std::min(remaining.size(), static_cast<size_t>(1'024));
-    const auto rc        = lwip_send(client, remaining.data(), static_cast<int32_t>(chunkSize), 0);
-    if (rc < 0)
-    {
-      printf("[WiFi] send failed (%d) after %zu/%zu bytes\n", rc, sent, data.size());
-      return false;
-    }
-    sent += static_cast<size_t>(rc);
-  }
-  return true;
+    std::array<char, 2048> buf{};
+    (void)std::snprintf(buf.data(),
+                        buf.size(),
+                        "{"
+                        "\"wifi_ssid\":\"%s\","
+                        "\"wifi_pass\":\"%s\","
+                        "\"ap_ssid\":\"%s\","
+                        "\"ap_pass\":\"%s\","
+                        "\"mqtt_host\":\"%s\","
+                        "\"mqtt_port\":%d,"
+                        "\"mqtt_client_id\":\"%s\","
+                        "\"mqtt_user\":\"%s\","
+                        "\"mqtt_pass\":\"%s\","
+                        "\"mqtt_prefix\":\"%s\","
+                        "\"mqtt_topic\":\"%s\","
+                        "\"mqtt_interval\":%u,"
+                        "\"sensor_interval\":%u,"
+                        "\"irrigation_mode\":%d"
+                        "}",
+                        cfg.wifi.ssid.data(),
+                        cfg.wifi.pass.data(),
+                        cfg.ap.ssid.data(),
+                        cfg.ap.pass.data(),
+                        cfg.mqtt.broker_host.data(),
+                        cfg.mqtt.broker_port,
+                        cfg.mqtt.client_id.data(),
+                        cfg.mqtt.username.data(),
+                        cfg.mqtt.password.data(),
+                        cfg.mqtt.discovery_prefix.data(),
+                        cfg.mqtt.base_topic.data(),
+                        cfg.mqtt.publish_interval_ms / 1000,
+                        cfg.sensor_read_interval_ms / 1000,
+                        static_cast<int>(cfg.irrigation_mode));
+    return {buf.data()};
 }
 
-void sendResponse(const int32_t client, const std::string_view body, const char* const contentType = "text/html")
+std::string sensors_to_json(SensorController& sm)
 {
-  printf("[WiFi] Sending response (%zu bytes)...\n", body.size());
-  std::array<char, 256> header{};
-  const auto            len =
-    std::snprintf(header.data(), header.size(),
-                  "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
-                  contentType, body.size());
+    const auto data = sm.read_all_sensors();
 
-  const auto headerOk = sendAll(client, std::span<const char>(header.data(), static_cast<size_t>(len)));
-  const auto bodyOk   = body.empty() ? true : sendAll(client, std::span<const char>(body.data(), body.size()));
-
-  if (headerOk and bodyOk)
-  {
-    printf("[WiFi] Response sent\n");
-  }
-  else
-  {
-    printf("[WiFi] Response incomplete\n");
-  }
+    std::array<char, 512> buf{};
+    (void)std::snprintf(buf.data(),
+                        buf.size(),
+                        "{"
+                        "\"Temperature\":\"%.1f C\","
+                        "\"Humidity\":\"%.1f %% \","
+                        "\"Pressure\":\"%.1f hPa\","
+                        "\"Soil Moisture\":\"%.1f %%\","
+                        "\"Water Level\":\"%.1f %%\","
+                        "\"Light\":\"%.1f lux\""
+                        "}",
+                        static_cast<double>(data.environment.temperature),
+                        static_cast<double>(data.environment.humidity),
+                        static_cast<double>(data.environment.pressure),
+                        static_cast<double>(data.soil.percentage),
+                        static_cast<double>(data.water.percentage),
+                        static_cast<double>(data.light.lux));
+    return {buf.data()};
 }
 
-auto configToJson(const SystemConfig& cfg) -> std::string
+std::string get_json_value(const std::string_view json, const std::string_view key)
 {
-  std::array<char, 2048> buf{};
-  (void)std::snprintf(buf.data(), buf.size(),
-                      "{"
-                      "\"wifi_ssid\":\"%s\","
-                      "\"wifi_pass\":\"%s\","
-                      "\"ap_ssid\":\"%s\","
-                      "\"ap_pass\":\"%s\","
-                      "\"mqtt_host\":\"%s\","
-                      "\"mqtt_port\":%d,"
-                      "\"mqtt_client_id\":\"%s\","
-                      "\"mqtt_user\":\"%s\","
-                      "\"mqtt_pass\":\"%s\","
-                      "\"mqtt_prefix\":\"%s\","
-                      "\"mqtt_topic\":\"%s\","
-                      "\"mqtt_interval\":%u,"
-                      "\"sensor_interval\":%u,"
-                      "\"irrigation_mode\":%d"
-                      "}",
-                      cfg.wifi.ssid.data(), cfg.wifi.pass.data(), cfg.ap.ssid.data(), cfg.ap.pass.data(),
-                      cfg.mqtt.brokerHost.data(), cfg.mqtt.brokerPort, cfg.mqtt.clientId.data(),
-                      cfg.mqtt.username.data(), cfg.mqtt.password.data(), cfg.mqtt.discoveryPrefix.data(),
-                      cfg.mqtt.baseTopic.data(), cfg.mqtt.publishIntervalMs / 1000, cfg.sensorReadIntervalMs / 1000,
-                      static_cast<int>(cfg.irrigationMode));
-  return {buf.data()};
+    const auto key_str = "\"" + std::string(key) + "\"";
+    const auto key_pos = json.find(key_str);
+    if (key_pos == std::string::npos)
+    {
+        return "";
+    }
+    const auto colon_pos = json.find(':', key_pos);
+    if (colon_pos == std::string::npos)
+    {
+        return "";
+    }
+    const auto value_start = json.find_first_not_of(" \t\n\r", colon_pos + 1);
+    if (value_start == std::string::npos)
+    {
+        return "";
+    }
+
+    if (json[value_start] == '"')
+    {
+        const auto value_end = json.find('"', value_start + 1);
+        return std::string(json.substr(value_start + 1, value_end - value_start - 1));
+    }
+
+    const auto value_end = json.find_first_of(",}", value_start);
+    return std::string(json.substr(value_start, value_end - value_start));
 }
 
-auto sensorsToJson(SensorController& sm) -> std::string
+void update_config_from_json(SystemConfig& cfg, const std::string_view json)
 {
-  const auto data = sm.readAllSensors();
-
-  std::array<char, 512> buf{};
-  (void)std::snprintf(buf.data(), buf.size(),
-                      "{"
-                      "\"Temperature\":\"%.1f C\","
-                      "\"Humidity\":\"%.1f %% \","
-                      "\"Pressure\":\"%.1f hPa\","
-                      "\"Soil Moisture\":\"%.1f %%\","
-                      "\"Water Level\":\"%.1f %%\","
-                      "\"Light\":\"%.1f lux\""
-                      "}",
-                      static_cast<double>(data.environment.temperature), static_cast<double>(data.environment.humidity),
-                      static_cast<double>(data.environment.pressure), static_cast<double>(data.soil.percentage),
-                      static_cast<double>(data.water.percentage), static_cast<double>(data.light.lux));
-  return {buf.data()};
-}
-
-auto getJsonValue(const std::string_view json, const std::string_view key) -> std::string
-{
-  const auto keyStr = "\"" + std::string(key) + "\"";
-  const auto keyPos = json.find(keyStr);
-  if (keyPos == std::string::npos)
-  {
-    return "";
-  }
-  const auto colonPos = json.find(':', keyPos);
-  if (colonPos == std::string::npos)
-  {
-    return "";
-  }
-  const auto valueStart = json.find_first_not_of(" \t\n\r", colonPos + 1);
-  if (valueStart == std::string::npos)
-  {
-    return "";
-  }
-
-  if (json[valueStart] == '"')
-  {
-    const auto valueEnd = json.find('"', valueStart + 1);
-    return std::string(json.substr(valueStart + 1, valueEnd - valueStart - 1));
-  }
-
-  const auto valueEnd = json.find_first_of(",}", valueStart);
-  return std::string(json.substr(valueStart, valueEnd - valueStart));
-}
-
-void updateConfigFromJson(SystemConfig& cfg, const std::string_view json)
-{
-  const auto copyStr = [&](auto& dest, const std::string_view key) -> auto
-  {
-    const auto val = getJsonValue(json, key);
-    if (not val.empty())
-    {
-      std::strncpy(dest.data(), val.c_str(), dest.size() - 1);
-    }
-  };
-
-  const auto copyInt = [&](auto& dest, const std::string_view key) -> auto
-  {
-    const auto val = getJsonValue(json, key);
-    if (not val.empty())
-    {
-      dest = static_cast<std::remove_reference_t<decltype(dest)>>(std::strtoul(val.c_str(), nullptr, 10));
-    }
-  };
-
-  copyStr(cfg.wifi.ssid, "wifi_ssid");
-  copyStr(cfg.wifi.pass, "wifi_pass");
-  cfg.wifi.valid = cfg.wifi.ssid[0] != '\0';
-
-  copyStr(cfg.ap.ssid, "ap_ssid");
-  copyStr(cfg.ap.pass, "ap_pass");
-
-  copyStr(cfg.mqtt.brokerHost, "mqtt_host");
-  copyInt(cfg.mqtt.brokerPort, "mqtt_port");
-  copyStr(cfg.mqtt.clientId, "mqtt_client_id");
-  copyStr(cfg.mqtt.username, "mqtt_user");
-  copyStr(cfg.mqtt.password, "mqtt_pass");
-  copyStr(cfg.mqtt.discoveryPrefix, "mqtt_prefix");
-  copyStr(cfg.mqtt.baseTopic, "mqtt_topic");
-  copyInt(cfg.mqtt.publishIntervalMs, "mqtt_interval");
-  cfg.mqtt.publishIntervalMs *= 1000;
-
-  copyInt(cfg.sensorReadIntervalMs, "sensor_interval");
-  cfg.sensorReadIntervalMs *= 1000;
-
-  const auto modeStr = getJsonValue(json, "irrigation_mode");
-  if (not modeStr.empty())
-  {
-    cfg.irrigationMode = static_cast<IrrigationMode>(std::stoi(modeStr));
-  }
-}
-
-auto handleClientRequest(const int32_t client, SystemConfig& config, bool& rebootRequested,
-                         SensorController& sm) -> bool
-{
-  std::array<char, 2048> buf{};
-  const auto             len = lwip_recv(client, buf.data(), buf.size() - 1, 0);
-  if (len <= 0)
-  {
-    printf("[WiFi] recv failed or closed: %d\n", (int)len);
-    return false;
-  }
-  buf.at(static_cast<size_t>(len)) = '\0';
-  printf("[WiFi] Received %d bytes\n", (int)len);
-
-  const auto request      = std::string_view(buf.data(), static_cast<size_t>(len));
-  const auto firstLineEnd = request.find("\r\n");
-  if (firstLineEnd == std::string_view::npos)
-  {
-    return false;
-  }
-
-  const auto firstLine = request.substr(0, firstLineEnd);
-  const auto methodEnd = firstLine.find(' ');
-  const auto pathEnd =
-    (methodEnd != std::string_view::npos) ? firstLine.find(' ', methodEnd + 1) : std::string_view::npos;
-  if ((methodEnd == std::string_view::npos) or (pathEnd == std::string_view::npos))
-  {
-    return false;
-  }
-
-  const auto method = firstLine.substr(0, methodEnd);
-  const auto path   = firstLine.substr(methodEnd + 1, pathEnd - methodEnd - 1);
-
-  printf("[WiFi] Method: %.*s, Path: %.*s\n", (int)method.length(), method.data(), (int)path.length(), path.data());
-
-  if (method == "GET")
-  {
-    if (path == "/")
-    {
-      sendResponse(client, PROVISION_PAGE_HTML);
-    }
-    else if (path == "/api/config")
-    {
-      sendResponse(client, configToJson(config), "application/json");
-    }
-    else if (path == "/api/sensors")
-    {
-      sendResponse(client, sensorsToJson(sm), "application/json");
-    }
-    else
-    {
-      sendResponse(client, "Not Found", "text/plain");
-    }
-  }
-  else if (method == "POST")
-  {
-    if (path == "/api/config")
-    {
-      const auto bodyPos = request.find("\r\n\r\n");
-      if (bodyPos != std::string_view::npos)
-      {
-        const auto body = request.substr(bodyPos + 4);
-        updateConfigFromJson(config, body);
-        FlashManager::saveConfig(config);
-        sendResponse(client, R"({"status":"ok"})", "application/json");
-        rebootRequested = true;
-      }
-    }
-  }
-
-  return true;
-}
-
-auto runProvisioningLoop(int server, SystemConfig& config, uint32_t timeoutMs, const volatile bool* cancelFlag,
-                         SensorController& sensorController) -> bool
-{
-  const auto startMs         = Utils::getTimeSinceBoot();
-  bool       rebootRequested = false;
-
-  while (true)
-  {
-    const auto now = Utils::getTimeSinceBoot();
-    if ((timeoutMs > 0U) and (now - startMs >= timeoutMs)) [[unlikely]]
-    {
-      printf("[WiFi] AP timeout reached, stopping provisioning\n");
-      break;
-    }
-    if ((cancelFlag != nullptr) and (*cancelFlag))
-    {
-      printf("[WiFi] AP provisioning cancelled\n");
-      break;
-    }
-
-    fd_set readSet;
-    FD_ZERO(&readSet);
-    FD_SET(server, &readSet);
-    timeval tv{};
-    tv.tv_sec  = 0;
-    tv.tv_usec = 100'000;
-
-    const auto sel = lwip_select(server + 1, &readSet, nullptr, nullptr, &tv);
-    if (sel <= 0)
-    {
-      vTaskDelay(pdMS_TO_TICKS(10));
-      continue;
-    }
-
-    if (not FD_ISSET(server, &readSet))
-    {
-      continue;
-    }
-
-    const auto client = lwip_accept(server, nullptr, nullptr);
-    if (client < 0)
-    {
-      printf("[WiFi] Accept failed: %d\n", client);
-      continue;
-    }
-    printf("[WiFi] Client connected (sock=%d)\n", client);
-
-    const auto timeout = timeval{
-      .tv_sec  = 3,
-      .tv_usec = 0,
+    const auto copy_str = [&](auto& dest, const std::string_view key) -> auto {
+        const auto val = get_json_value(json, key);
+        if (not val.empty())
+        {
+            std::strncpy(dest.data(), val.c_str(), dest.size() - 1);
+        }
     };
-    lwip_setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-    lwip_setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
 
-    handleClientRequest(client, config, rebootRequested, sensorController);
+    const auto copy_int = [&](auto& dest, const std::string_view key) -> auto {
+        const auto val = get_json_value(json, key);
+        if (not val.empty())
+        {
+            dest = static_cast<std::remove_reference_t<decltype(dest)>>(std::strtoul(val.c_str(), nullptr, 10));
+        }
+    };
 
-    if (rebootRequested)
+    copy_str(cfg.wifi.ssid, "wifi_ssid");
+    copy_str(cfg.wifi.pass, "wifi_pass");
+    cfg.wifi.valid = cfg.wifi.ssid[0] != '\0';
+
+    copy_str(cfg.ap.ssid, "ap_ssid");
+    copy_str(cfg.ap.pass, "ap_pass");
+
+    copy_str(cfg.mqtt.broker_host, "mqtt_host");
+    copy_int(cfg.mqtt.broker_port, "mqtt_port");
+    copy_str(cfg.mqtt.client_id, "mqtt_client_id");
+    copy_str(cfg.mqtt.username, "mqtt_user");
+    copy_str(cfg.mqtt.password, "mqtt_pass");
+    copy_str(cfg.mqtt.discovery_prefix, "mqtt_prefix");
+    copy_str(cfg.mqtt.base_topic, "mqtt_topic");
+    copy_int(cfg.mqtt.publish_interval_ms, "mqtt_interval");
+    cfg.mqtt.publish_interval_ms *= 1000;
+
+    copy_int(cfg.sensor_read_interval_ms, "sensor_interval");
+    cfg.sensor_read_interval_ms *= 1000;
+
+    const auto mode_str = get_json_value(json, "irrigation_mode");
+    if (not mode_str.empty())
     {
-      vTaskDelay(pdMS_TO_TICKS(500));
-      lwip_close(client);
-      break;
+        cfg.irrigation_mode = static_cast<IrrigationMode>(std::stoi(mode_str));
     }
-    vTaskDelay(pdMS_TO_TICKS(100));
-    lwip_close(client);
-  }
-  return rebootRequested;
+}
+
+bool handle_client_request(const int32_t client, SystemConfig& config, bool& reboot_requested, SensorController& sm)
+{
+    std::array<char, 2048> buf{};
+
+    const auto received_bytes_count = lwip_recv(client, buf.data(), buf.size() - 1, 0);
+    if (received_bytes_count <= 0)
+    {
+        printf("[wifi] recv failed or closed: %d\n", received_bytes_count);
+        return false;
+    }
+    buf.at(static_cast<size_t>(received_bytes_count)) = '\0';
+    printf("[wifi] Received %d bytes\n", received_bytes_count);
+
+    const auto request        = std::string_view(buf.data(), static_cast<size_t>(received_bytes_count));
+    const auto first_line_end = request.find("\r\n");
+    if (first_line_end == std::string_view::npos)
+    {
+        return false;
+    }
+
+    const auto first_line = request.substr(0, first_line_end);
+    const auto method_end = first_line.find(' ');
+    const auto path_end =
+        (method_end != std::string_view::npos) ? first_line.find(' ', method_end + 1) : std::string_view::npos;
+    if ((method_end == std::string_view::npos) or (path_end == std::string_view::npos))
+    {
+        return false;
+    }
+
+    const auto method = first_line.substr(0, method_end);
+    const auto path   = first_line.substr(method_end + 1, path_end - method_end - 1);
+
+    printf("[wifi] Method: %.*s, Path: %.*s\n", method.length(), method.data(), path.length(), path.data());
+
+    if (method == "GET")
+    {
+        if (path == "/")
+        {
+            send_response(client, kProvisionPageHtml);
+        }
+        else if (path == "/api/config")
+        {
+            send_response(client, config_to_json(config), "application/json");
+        }
+        else if (path == "/api/sensors")
+        {
+            send_response(client, sensors_to_json(sm), "application/json");
+        }
+        else
+        {
+            send_response(client, "Not Found", "text/plain");
+        }
+    }
+    else if (method == "POST")
+    {
+        if (path == "/api/config")
+        {
+            const auto body_pos = request.find("\r\n\r\n");
+            if (body_pos != std::string_view::npos)
+            {
+                const auto body = request.substr(body_pos + 4);
+                update_config_from_json(config, body);
+                FlashManager::save_config(config);
+                send_response(client, R"({"status":"ok"})", "application/json");
+                reboot_requested = true;
+            }
+        }
+    }
+
+    return true;
+}
+
+bool run_provisioning_loop(int                  server,
+                           SystemConfig&        config,
+                           uint32_t             timeout_ms,
+                           const volatile bool* cancel_flag,
+                           SensorController&    sensor_controller)
+{
+    const auto start_ms         = utils::get_time_since_boot();
+    bool       reboot_requested = false;
+
+    while (true)
+    {
+        const auto now = utils::get_time_since_boot();
+        if ((timeout_ms > 0U) and (now - start_ms >= timeout_ms)) [[unlikely]]
+        {
+            printf("[wifi] ap timeout reached, stopping provisioning\n");
+            break;
+        }
+        if ((cancel_flag != nullptr) and (*cancel_flag))
+        {
+            printf("[wifi] ap provisioning cancelled\n");
+            break;
+        }
+
+        fd_set read_set;
+        FD_ZERO(&read_set);
+        FD_SET(server, &read_set);
+        timeval tv{};
+        tv.tv_sec  = 0;
+        tv.tv_usec = 100'000;
+
+        const auto sel = lwip_select(server + 1, &read_set, nullptr, nullptr, &tv);
+        if (sel <= 0)
+        {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+
+        if (not FD_ISSET(server, &read_set))
+        {
+            continue;
+        }
+
+        const auto client = lwip_accept(server, nullptr, nullptr);
+        if (client < 0)
+        {
+            printf("[wifi] Accept failed: %d\n", client);
+            continue;
+        }
+        printf("[wifi] Client connected (sock=%d)\n", client);
+
+        const auto timeout = timeval{
+            .tv_sec  = 3,
+            .tv_usec = 0,
+        };
+        lwip_setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        lwip_setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+
+        handle_client_request(client, config, reboot_requested, sensor_controller);
+
+        if (reboot_requested)
+        {
+            vTaskDelay(pdMS_TO_TICKS(500));
+            lwip_close(client);
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+        lwip_close(client);
+    }
+    return reboot_requested;
 }
 
 }  // namespace
 
-auto ConnectionController::init() -> bool
+bool ConnectionController::init()
 {
-  if (initialized_)
-  {
+    if (initialized_)
+    {
+        return true;
+    }
+
+    if (not wifi_driver_.init()) [[unlikely]]
+    {
+        return false;
+    }
+
+    wifi_driver_.set_hostname(config::wifi::kHostname);
+    initialized_ = true;
     return true;
-  }
-
-  if (not wifiDriver_.init()) [[unlikely]]
-  {
-    return false;
-  }
-
-  wifiDriver_.setHostname(Config::WiFi::HOSTNAME);
-  initialized_ = true;
-  return true;
 }
 
-auto ConnectionController::connectSta(const WifiCredentials& creds) -> bool
+bool ConnectionController::connect_sta(const WifiCredentials& creds)
 {
-  if (not creds.valid) [[unlikely]]
-  {
-    connected_ = false;
-    return false;
-  }
-
-  if (not init()) [[unlikely]]
-  {
-    connected_ = false;
-    return false;
-  }
-
-  provisioning_ = false;
-
-  constexpr uint8_t maxRetries = 3;
-  for (uint8_t i = 0; i < maxRetries; ++i)
-  {
-    if (wifiDriver_.connectSta(creds.ssid.data(), creds.pass.data(), WIFI_CONNECT_TIMEOUT_MS))
+    if (not creds.valid) [[unlikely]]
     {
-      connected_ = true;
-      return true;
+        connected_ = false;
+        return false;
     }
 
-    if (i < maxRetries - 1)
+    if (not init()) [[unlikely]]
     {
-      printf("[ConnectionController] Retrying connection in 2s... (%d/%d)\n", i + 1, maxRetries);
-      vTaskDelay(pdMS_TO_TICKS(1'000));
+        connected_ = false;
+        return false;
     }
-  }
 
-  connected_ = false;
-  return false;
+    provisioning_ = false;
+
+    constexpr uint8_t max_retries = 3;
+    for (uint8_t i = 0; i < max_retries; ++i)
+    {
+        if (wifi_driver_.connect_sta(creds.ssid.data(), creds.pass.data(), kWifiConnectTimeoutMs))
+        {
+            connected_ = true;
+            return true;
+        }
+
+        if (i < max_retries - 1)
+        {
+            printf("[ConnectionController] Retrying connection in 2s... (%d/%d)\n", i + 1, max_retries);
+            vTaskDelay(pdMS_TO_TICKS(1'000));
+        }
+    }
+
+    connected_ = false;
+    return false;
 }
 
-auto ConnectionController::startApAndServe(const uint32_t timeoutMs, SensorController& sensorController,
-                                           const volatile bool* const cancelFlag) -> bool
+bool ConnectionController::start_ap_and_serve(const uint32_t             timeout_ms,
+                                              SensorController&          sensor_controller,
+                                              const volatile bool* const cancel_flag)
 {
-  if (not init())
-  {
+    if (not init())
+    {
+        provisioning_ = false;
+        return false;
+    }
+
+    provisioning_ = true;
+    connected_    = false;
+
+    auto config = SystemConfig{};
+    if (not FlashManager::load_config(config))
+    {
+        config                         = {};
+        config.sensor_read_interval_ms = config::kDefaultSensorReadIntervalMs;
+        config.irrigation_mode         = config::kDefaultIrrigationMode;
+        std::strncpy(config.ap.ssid.data(), config::ap::kDefaultSsid, config.ap.ssid.size() - 1);
+        std::strncpy(config.ap.pass.data(), config::ap::kDefaultPass, config.ap.pass.size() - 1);
+        std::strncpy(config.wifi.ssid.data(), config::wifi::kDefaultSsid, config.wifi.ssid.size() - 1);
+        std::strncpy(config.wifi.pass.data(), config::wifi::kDefaultPass, config.wifi.pass.size() - 1);
+        config.mqtt.broker_port         = config::mqtt::kDefaultBrokerPort;
+        config.mqtt.publish_interval_ms = config::mqtt::kDefaultPublishIntervalMs;
+        std::strncpy(config.mqtt.broker_host.data(),
+                     config::mqtt::kDefaultBrokerHost,
+                     config.mqtt.broker_host.size() - 1);
+        std::strncpy(config.mqtt.client_id.data(), config::mqtt::kDefaultClientId, config.mqtt.client_id.size() - 1);
+        std::strncpy(config.mqtt.username.data(), config::mqtt::kDefaultUsername, config.mqtt.username.size() - 1);
+        std::strncpy(config.mqtt.password.data(), config::mqtt::kDefaultPassword, config.mqtt.password.size() - 1);
+        std::strncpy(config.mqtt.discovery_prefix.data(),
+                     config::mqtt::kDefaultDiscoveryPrefix,
+                     config.mqtt.discovery_prefix.size() - 1);
+        std::strncpy(config.mqtt.base_topic.data(), config::mqtt::kDefaultBaseTopic, config.mqtt.base_topic.size() - 1);
+    }
+
+    const auto* ap_ssid = (config.ap.ssid[0] != '\0') ? config.ap.ssid.data() : config::ap::kDefaultSsid;
+    const auto* ap_pass = (config.ap.pass[0] != '\0') ? config.ap.pass.data() : config::ap::kDefaultPass;
+
+    if (not wifi_driver_.start_ap(ap_ssid, ap_pass))
+    {
+        provisioning_ = false;
+        return false;
+    }
+
+    const auto server = lwip_socket(AF_INET, SOCK_STREAM, 0);
+    if (server < 0)
+    {
+        printf("[wifi] Socket create failed\n");
+        provisioning_ = false;
+        return false;
+    }
+
+    sockaddr_in addr{};
+    addr.sin_family      = AF_INET;
+    addr.sin_port        = htons(80);
+    addr.sin_addr.s_addr = PP_HTONL(INADDR_ANY);
+
+    const auto* bind_addr = std::bit_cast<const sockaddr*>(&addr);
+    lwip_bind(server, bind_addr, sizeof(addr));
+    lwip_listen(server, 2);
+
+    const auto reboot_requested = run_provisioning_loop(server, config, timeout_ms, cancel_flag, sensor_controller);
+
+    lwip_close(server);
+    WifiDriver::stop_ap();
     provisioning_ = false;
-    return false;
-  }
 
-  provisioning_ = true;
-  connected_    = false;
-
-  auto config = SystemConfig{};
-  if (not FlashManager::loadConfig(config))
-  {
-    config                      = {};
-    config.sensorReadIntervalMs = Config::DEFAULT_SENSOR_READ_INTERVAL_MS;
-    config.irrigationMode       = Config::DEFAULT_IRRIGATION_MODE;
-    std::strncpy(config.ap.ssid.data(), Config::AP::DEFAULT_SSID, config.ap.ssid.size() - 1);
-    std::strncpy(config.ap.pass.data(), Config::AP::DEFAULT_PASS, config.ap.pass.size() - 1);
-    std::strncpy(config.wifi.ssid.data(), Config::WiFi::DEFAULT_SSID, config.wifi.ssid.size() - 1);
-    std::strncpy(config.wifi.pass.data(), Config::WiFi::DEFAULT_PASS, config.wifi.pass.size() - 1);
-    config.mqtt.brokerPort        = Config::MQTT::DEFAULT_BROKER_PORT;
-    config.mqtt.publishIntervalMs = Config::MQTT::DEFAULT_PUBLISH_INTERVAL_MS;
-    std::strncpy(config.mqtt.brokerHost.data(), Config::MQTT::DEFAULT_BROKER_HOST, config.mqtt.brokerHost.size() - 1);
-    std::strncpy(config.mqtt.clientId.data(), Config::MQTT::DEFAULT_CLIENT_ID, config.mqtt.clientId.size() - 1);
-    std::strncpy(config.mqtt.username.data(), Config::MQTT::DEFAULT_USERNAME, config.mqtt.username.size() - 1);
-    std::strncpy(config.mqtt.password.data(), Config::MQTT::DEFAULT_PASSWORD, config.mqtt.password.size() - 1);
-    std::strncpy(config.mqtt.discoveryPrefix.data(), Config::MQTT::DEFAULT_DISCOVERY_PREFIX,
-                 config.mqtt.discoveryPrefix.size() - 1);
-    std::strncpy(config.mqtt.baseTopic.data(), Config::MQTT::DEFAULT_BASE_TOPIC, config.mqtt.baseTopic.size() - 1);
-  }
-
-  const auto* apSsid = (config.ap.ssid[0] != '\0') ? config.ap.ssid.data() : Config::AP::DEFAULT_SSID;
-  const auto* apPass = (config.ap.pass[0] != '\0') ? config.ap.pass.data() : Config::AP::DEFAULT_PASS;
-
-  if (not wifiDriver_.startAp(apSsid, apPass))
-  {
-    provisioning_ = false;
-    return false;
-  }
-
-  const auto server = lwip_socket(AF_INET, SOCK_STREAM, 0);
-  if (server < 0)
-  {
-    printf("[WiFi] Socket create failed\n");
-    provisioning_ = false;
-    return false;
-  }
-
-  sockaddr_in addr{};
-  addr.sin_family      = AF_INET;
-  addr.sin_port        = htons(80);
-  addr.sin_addr.s_addr = PP_HTONL(INADDR_ANY);
-
-  lwip_bind(server, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr));
-  lwip_listen(server, 2);
-
-  const auto rebootRequested = runProvisioningLoop(server, config, timeoutMs, cancelFlag, sensorController);
-
-  lwip_close(server);
-  WifiDriver::stopAp();
-  provisioning_ = false;
-
-  return rebootRequested;
+    return reboot_requested;
 }
 
-auto ConnectionController::isConnected() const -> bool
+bool ConnectionController::is_connected() const
 {
-  return connected_;
+    return connected_;
 }
 
-auto ConnectionController::isProvisioning() const -> bool
+bool ConnectionController::is_provisioning() const
 {
-  return provisioning_;
+    return provisioning_;
 }

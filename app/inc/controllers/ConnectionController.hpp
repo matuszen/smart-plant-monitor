@@ -1,39 +1,39 @@
 #pragma once
 
-#include "SensorController.hpp"
+#include <cstdint>
 
+#include "SensorController.hpp"
 #include "Types.hpp"
 #include "WifiDriver.hpp"
-
-#include <cstdint>
 
 class ConnectionController final
 {
 public:
-  ConnectionController()  = default;
-  ~ConnectionController() = default;
+    ConnectionController()  = default;
+    ~ConnectionController() = default;
 
-  ConnectionController(const ConnectionController&)                    = delete;
-  auto operator=(const ConnectionController&) -> ConnectionController& = delete;
-  ConnectionController(ConnectionController&&)                         = delete;
-  auto operator=(ConnectionController&&) -> ConnectionController&      = delete;
+    ConnectionController(const ConnectionController&)            = delete;
+    ConnectionController& operator=(const ConnectionController&) = delete;
+    ConnectionController(ConnectionController&&)                 = delete;
+    ConnectionController& operator=(ConnectionController&&)      = delete;
 
-  auto init() -> bool;
+    bool init();
 
-  auto connectSta(const WifiCredentials& creds) -> bool;
-  auto startApAndServe(uint32_t timeoutMs, SensorController& sensorController,
-                       const volatile bool* cancelFlag = nullptr) -> bool;
+    bool connect_sta(const WifiCredentials& creds);
+    bool start_ap_and_serve(uint32_t             timeout_ms,
+                            SensorController&    sensor_controller,
+                            const volatile bool* cancel_flag = nullptr);
 
-  auto isConnected() const -> bool;
+    bool is_connected() const;
 
-  auto isProvisioning() const -> bool;
+    bool is_provisioning() const;
 
 private:
-  static auto flashStorageOffset() -> uint32_t;
+    static uint32_t flash_storage_offset();
 
-  bool initialized_  = false;
-  bool connected_    = false;
-  bool provisioning_ = false;
+    bool initialized_  = false;
+    bool connected_    = false;
+    bool provisioning_ = false;
 
-  WifiDriver wifiDriver_;
+    WifiDriver wifi_driver_;
 };

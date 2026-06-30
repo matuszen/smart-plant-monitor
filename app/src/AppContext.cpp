@@ -1,67 +1,66 @@
 #include "AppContext.hpp"
 
 #include <FreeRTOS.h>
-#include <portmacrocommon.h>
 #include <semphr.h>
 
-auto LedSharedState::isError() const -> bool
+bool LedSharedState::is_error() const
 {
-  return sensorError or wifiError;
+    return sensor_error or wifi_error;
 }
 
-void AppContext::setNetworkLedState(const NetworkLedState state)
+void AppContext::set_network_led_state(const NetworkLedState state)
 {
-  if (ledStateMutex == nullptr) [[unlikely]]
-  {
-    return;
-  }
-  xSemaphoreTake(ledStateMutex, portMAX_DELAY);
-  ledState.network = state;
-  xSemaphoreGive(ledStateMutex);
+    if (led_state_mutex == nullptr) [[unlikely]]
+    {
+        return;
+    }
+    xSemaphoreTake(led_state_mutex, portMAX_DELAY);
+    led_state.network = state;
+    xSemaphoreGive(led_state_mutex);
 }
 
-void AppContext::setSensorError(const bool on)
+void AppContext::set_sensor_error(const bool on)
 {
-  if (ledStateMutex == nullptr) [[unlikely]]
-  {
-    return;
-  }
-  xSemaphoreTake(ledStateMutex, portMAX_DELAY);
-  ledState.sensorError = on;
-  xSemaphoreGive(ledStateMutex);
+    if (led_state_mutex == nullptr) [[unlikely]]
+    {
+        return;
+    }
+    xSemaphoreTake(led_state_mutex, portMAX_DELAY);
+    led_state.sensor_error = on;
+    xSemaphoreGive(led_state_mutex);
 }
 
-void AppContext::setWifiError(const bool on)
+void AppContext::set_wifi_error(const bool on)
 {
-  if (ledStateMutex == nullptr) [[unlikely]]
-  {
-    return;
-  }
-  xSemaphoreTake(ledStateMutex, portMAX_DELAY);
-  ledState.wifiError = on;
-  xSemaphoreGive(ledStateMutex);
+    if (led_state_mutex == nullptr) [[unlikely]]
+    {
+        return;
+    }
+    xSemaphoreTake(led_state_mutex, portMAX_DELAY);
+    led_state.wifi_error = on;
+    xSemaphoreGive(led_state_mutex);
 }
 
-void AppContext::setActivityLedState(const bool on)
+void AppContext::set_activity_led_state(const bool on)
 {
-  if (ledStateMutex == nullptr) [[unlikely]]
-  {
-    return;
-  }
-  xSemaphoreTake(ledStateMutex, portMAX_DELAY);
-  ledState.activity = on;
-  xSemaphoreGive(ledStateMutex);
+    if (led_state_mutex == nullptr) [[unlikely]]
+    {
+        return;
+    }
+    xSemaphoreTake(led_state_mutex, portMAX_DELAY);
+    led_state.activity = on;
+    xSemaphoreGive(led_state_mutex);
 }
 
-auto AppContext::readLedState() const -> LedSharedState
+LedSharedState AppContext::read_led_state() const
 {
-  if (ledStateMutex == nullptr) [[unlikely]]
-  {
-    return LedSharedState{};
-  }
+    if (led_state_mutex == nullptr) [[unlikely]]
+    {
+        return LedSharedState{};
+    }
 
-  xSemaphoreTake(ledStateMutex, portMAX_DELAY);
-  const auto snapshot = ledState;
-  xSemaphoreGive(ledStateMutex);
-  return snapshot;
+    xSemaphoreTake(led_state_mutex, portMAX_DELAY);
+    const auto snapshot = led_state;
+    xSemaphoreGive(led_state_mutex);
+    return snapshot;
 }

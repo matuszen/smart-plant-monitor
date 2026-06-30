@@ -1,91 +1,94 @@
 #pragma once
 
-#include "MqttTransport.hpp"
-
-#include "IrrigationController.hpp"
-#include "SensorController.hpp"
-#include "Types.hpp"
-
 #include <array>
 #include <cstdint>
 #include <string_view>
 
+#include "IrrigationController.hpp"
+#include "MqttTransport.hpp"
+#include "SensorController.hpp"
+#include "Types.hpp"
+
 class MQTTClient final
 {
 public:
-  MQTTClient(SensorController& sensorController, IrrigationController& irrigationController);
-  ~MQTTClient();
+    MQTTClient(SensorController& sensor_controller, IrrigationController& irrigation_controller);
+    ~MQTTClient();
 
-  MQTTClient(const MQTTClient&)                    = delete;
-  auto operator=(const MQTTClient&) -> MQTTClient& = delete;
-  MQTTClient(MQTTClient&&)                         = delete;
-  auto operator=(MQTTClient&&) -> MQTTClient&      = delete;
+    MQTTClient(const MQTTClient&)            = delete;
+    MQTTClient& operator=(const MQTTClient&) = delete;
+    MQTTClient(MQTTClient&&)                 = delete;
+    MQTTClient& operator=(MQTTClient&&)      = delete;
 
-  auto init(const MqttConfig& config) -> bool;
-  void loop(uint32_t nowMs);
-  void publishSensorState(uint32_t nowMs, const SensorData& data, bool watering, bool force = false);
-  void publishActivity(std::string_view message);
+    bool init(const MqttConfig& config);
+    void loop(uint32_t now_ms);
+    void publish_sensor_state(uint32_t now_ms, const SensorData& data, bool watering, bool force = false);
+    void publish_activity(std::string_view message);
 
-  void setPublishInterval(uint32_t intervalMs);
-  auto getPublishInterval() const -> uint32_t;
+    void     set_publish_interval(uint32_t interval_ms);
+    uint32_t get_publish_interval() const;
 
-  auto getIrrigationController() const -> IrrigationController*;
+    IrrigationController* get_irrigation_controller() const;
 
-  auto getSensorController() const -> SensorController*;
+    SensorController* get_sensor_controller() const;
 
-  auto isConnected() const -> bool;
+    bool is_connected() const;
 
-  void setWifiReady(bool ready);
+    void set_wifi_ready(bool ready);
 
-  void requestUpdate();
-  auto isUpdateRequested() const -> bool;
-  void clearUpdateRequest();
+    void request_update();
+    bool is_update_requested() const;
+    void clear_update_request();
 
 private:
-  void ensureMqtt(uint32_t nowMs);
-  void publishDiscovery();
-  void publishAvailability(bool online);
-  void publishSensorDiscovery(std::string_view component, std::string_view objectId, std::string_view name,
-                              std::string_view valueTemplate, std::string_view unit, std::string_view deviceClass = {});
-  void publishSelectDiscovery();
-  void publishButtonDiscovery();
-  void publishNumberDiscovery();
-  void publishTextDiscovery();
-  void publishIntervalState();
-  void publishUpdateTriggerDiscovery();
+    void ensure_mqtt(uint32_t now_ms);
+    void publish_discovery();
+    void publish_availability(bool online);
+    void publish_sensor_discovery(std::string_view component,
+                                  std::string_view object_id,
+                                  std::string_view name,
+                                  std::string_view value_template,
+                                  std::string_view unit,
+                                  std::string_view device_class = {});
+    void publish_select_discovery();
+    void publish_button_discovery();
+    void publish_number_discovery();
+    void publish_text_discovery();
+    void publish_interval_state();
+    void publish_update_trigger_discovery();
 
-  void connectMqtt();
-  void subscribeToCommands();
-  void handleCommand(std::string_view topic, std::string_view payload);
-  void handleModeCommand(std::string_view payload);
-  void handleTriggerCommand(std::string_view payload);
-  void handleIntervalCommand(std::string_view payload);
+    void connect_mqtt();
+    void subscribe_to_commands();
+    void handle_command(std::string_view topic, std::string_view payload);
+    void handle_mode_command(std::string_view payload);
+    void handle_trigger_command(std::string_view payload);
+    void handle_interval_command(std::string_view payload);
 
-  MqttTransport transport_;
-  MqttConfig    config_;
+    MqttTransport transport_;
+    MqttConfig    config_;
 
-  SensorController&     sensorController_;
-  IrrigationController& irrigationController_;
+    SensorController&     sensor_controller_;
+    IrrigationController& irrigation_controller_;
 
-  SensorData lastData_ = {};
+    SensorData last_data_ = {};
 
-  bool wifiReady_           = false;
-  bool updateRequest_       = false;
-  bool needsDiscovery_      = true;
-  bool needsInitialPublish_ = true;
-  bool hasData_             = false;
+    bool wifi_ready_            = false;
+    bool update_request_        = false;
+    bool needs_discovery_       = true;
+    bool needs_initial_publish_ = true;
+    bool has_data_              = false;
 
-  uint32_t lastPublish_          = 0;
-  uint32_t lastReconnectAttempt_ = 0;
+    uint32_t last_publish_           = 0;
+    uint32_t last_reconnect_attempt_ = 0;
 
-  std::array<char, 128> availabilityTopic_    = {};
-  std::array<char, 128> stateTopic_           = {};
-  std::array<char, 128> commandTopic_         = {};
-  std::array<char, 128> modeCommandTopic_     = {};
-  std::array<char, 128> modeStateTopic_       = {};
-  std::array<char, 128> triggerCommandTopic_  = {};
-  std::array<char, 128> updateCommandTopic_   = {};
-  std::array<char, 128> intervalCommandTopic_ = {};
-  std::array<char, 128> intervalStateTopic_   = {};
-  std::array<char, 128> activityStateTopic_   = {};
+    std::array<char, 128> availability_topic_     = {};
+    std::array<char, 128> state_topic_            = {};
+    std::array<char, 128> command_topic_          = {};
+    std::array<char, 128> mode_command_topic_     = {};
+    std::array<char, 128> mode_state_topic_       = {};
+    std::array<char, 128> trigger_command_topic_  = {};
+    std::array<char, 128> update_command_topic_   = {};
+    std::array<char, 128> interval_command_topic_ = {};
+    std::array<char, 128> interval_state_topic_   = {};
+    std::array<char, 128> activity_state_topic_   = {};
 };

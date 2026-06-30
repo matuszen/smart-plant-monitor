@@ -10,43 +10,43 @@
 class MqttTransport final
 {
 public:
-  using ConnectCallback = std::function<void(bool success)>;
-  using MessageCallback = std::function<void(std::string_view topic, std::string_view payload)>;
+    using ConnectCallback = std::function<void(bool success)>;
+    using MessageCallback = std::function<void(std::string_view topic, std::string_view payload)>;
 
-  MqttTransport() = default;
-  ~MqttTransport();
+    MqttTransport() = default;
+    ~MqttTransport();
 
-  MqttTransport(const MqttTransport&)                    = delete;
-  auto operator=(const MqttTransport&) -> MqttTransport& = delete;
-  MqttTransport(MqttTransport&&)                         = delete;
-  auto operator=(MqttTransport&&) -> MqttTransport&      = delete;
+    MqttTransport(const MqttTransport&)            = delete;
+    MqttTransport& operator=(const MqttTransport&) = delete;
+    MqttTransport(MqttTransport&&)                 = delete;
+    MqttTransport& operator=(MqttTransport&&)      = delete;
 
-  auto init(const char* clientId, const char* host, uint16_t port, const char* user, const char* pass) -> bool;
-  void connect(ConnectCallback cb);
-  void disconnect();
+    bool init(const char* client_id, const char* host, uint16_t port, const char* user, const char* pass);
+    void connect(ConnectCallback cb);
+    void disconnect();
 
-  auto publish(const char* topic, const char* payload, bool retain = false) -> bool;
-  auto subscribe(const char* topic) -> bool;
+    bool publish(const char* topic, const char* payload, bool retain = false);
+    bool subscribe(const char* topic);
 
-  void setOnMessage(MessageCallback cb);
-  auto isConnected() const -> bool;
+    void set_on_message(MessageCallback cb);
+    bool is_connected() const;
 
 private:
-  static void mqttConnectionCb(mqtt_client_t* client, void* arg, mqtt_connection_status_t status);
-  static void mqttIncomingPublishCb(void* arg, const char* topic, uint32_t tot_len);
-  static void mqttIncomingDataCb(void* arg, const uint8_t* data, uint16_t len, uint8_t flags);
+    static void mqtt_connection_cb(mqtt_client_t* client, void* arg, mqtt_connection_status_t status);
+    static void mqtt_incoming_publish_cb(void* arg, const char* topic, uint32_t tot_len);
+    static void mqtt_incoming_data_cb(void* arg, const uint8_t* data, uint16_t len, uint8_t flags);
 
-  mqtt_client_t* client_ = nullptr;
-  std::string    host_;
-  uint16_t       port_ = 0;
-  std::string    clientId_;
-  std::string    user_;
-  std::string    pass_;
+    mqtt_client_t* client_ = nullptr;
+    std::string    host_;
+    uint16_t       port_ = 0;
+    std::string    client_id_;
+    std::string    user_;
+    std::string    pass_;
 
-  bool            connected_ = false;
-  ConnectCallback connectCb_;
-  MessageCallback messageCb_;
+    bool            connected_ = false;
+    ConnectCallback connect_cb_;
+    MessageCallback message_cb_;
 
-  std::string incomingTopic_;
-  std::string incomingPayload_;
+    std::string incoming_topic_;
+    std::string incoming_payload_;
 };

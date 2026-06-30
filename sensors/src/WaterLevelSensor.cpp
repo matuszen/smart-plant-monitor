@@ -1,6 +1,4 @@
 #include "WaterLevelSensor.hpp"
-#include "Config.hpp"
-#include "Types.hpp"
 
 #include <hardware/i2c.h>
 
@@ -10,51 +8,54 @@
 #include <cstdio>
 #include <optional>
 
-WaterLevelSensor::WaterLevelSensor(i2c_inst_t* i2c, const uint8_t lowAddress, const uint8_t highAddress)
-  : i2c_(i2c), lowAddress_(lowAddress), highAddress_(highAddress)
-{
-}
+#include "Config.hpp"
+#include "Types.hpp"
 
-auto WaterLevelSensor::init() -> bool
+WaterLevelSensor::WaterLevelSensor(i2c_inst_t* i2c, const uint8_t low_address, const uint8_t high_address)
+    : i2c_(i2c), low_address_(low_address), high_address_(high_address)
+{}
+
+bool WaterLevelSensor::init()
 {
-  if (initialized_)
-  {
+    if (initialized_)
+    {
+        return true;
+    }
+    if (i2c_ == nullptr) [[unlikely]]
+    {
+        printf("[WaterLevelSensor] ERROR: Missing I2C instance\n");
+        return false;
+    }
+    initialized_ = true;
     return true;
-  }
-  if (i2c_ == nullptr) [[unlikely]]
-  {
-    printf("[WaterLevelSensor] ERROR: Missing I2C instance\n");
-    return false;
-  }
-  initialized_ = true;
-  return true;
 }
 
-auto WaterLevelSensor::read() -> std::optional<WaterLevelData>
+std::optional<WaterLevelData> WaterLevelSensor::read()
 {
-  if (not initialized_ and not init()) [[unlikely]]
-  {
-    return std::nullopt;
-  }
+    if (not initialized_ and not init()) [[unlikely]]
+    {
+        return std::nullopt;
+    }
 
-  std::array<uint8_t, TOTAL_SECTIONS> sensorData{};
+    std::array<uint8_t, kTotalSections> sensor_data{};
 
-  const auto retLow  = i2c_read_blocking(i2c_, lowAddress_, sensorData.data(), LOW_SECTIONS, false);
-  const auto retHigh = i2c_read_blocking(i2c_, highAddress_, &sensorData[LOW_SECTIONS], HIGH_SECTIONS, false);
+    const auto ret_low  = i2c_read_blocking(i2c_, low_address_, sensor_data.data(), kLowSections, false);
+    const auto ret_high = i2c_read_blocking(i2c_, high_address_, &sensor_data[kLowSections], kHighSections, false);
 
-  if ((retLow < 0) and (retHigh < 0)) [[unlikely]]
-  {
-    printf("[WaterLevelSensor] I2C error: sensor did not respond\n");
-    return std::nullopt;
-  }
+    if ((ret_low < 0) and (ret_high < 0)) [[unlikely]]
+    {
+        printf("[WaterLevelSensor] I2C error: sensor did not respond\n");
+        return std::nullopt;
+    }
 
-  const auto activeSections = static_cast<uint8_t>(
-    std::ranges::count_if(sensorData, [](const uint8_t v) -> bool { return v > Config::WATER_LEVEL_TOUCH_THRESHOLD; }));
+    const auto active_sections = static_cast<uint8_t>(std::ranges::count_if(sensor_data, [](const uint8_t v) -> bool {
+        return v > config::kWaterLevelTouchThreshold;
+    }));
 
-  const auto waterLevelReading = WaterLevelData{
-    .percentage     = std::min(100.0F, (activeSections / static_cast<float>(TOTAL_SECTIONS)) * 100.0F),
-    .activeSections = static_cast<uint16_t>(activeSections * Config::WATER_LEVEL_SECTION_HEIGHT_MM),
-    .valid          = true,
-  };
-  return waterLevelReading;
+    const auto water_level_reading = WaterLevelData{
+        .percentage      = std::min(100.0F, (active_sections / static_cast<float>(kTotalSections)) * 100.0F),
+        .active_sections = static_cast<uint16_t>(active_sections * config::kWaterLevelSectionHeightMm),
+        .valid           = true,
+    };
+    return water_level_reading;
 }

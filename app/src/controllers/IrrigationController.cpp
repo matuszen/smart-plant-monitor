@@ -1,10 +1,4 @@
 #include "IrrigationController.hpp"
-#include "SensorController.hpp"
-
-#include "Common.hpp"
-#include "Config.hpp"
-#include "Types.hpp"
-#include "portmacrocommon.h"
 
 #include <hardware/gpio.h>
 #include <pico/time.h>
@@ -14,349 +8,355 @@
 #include <cstdint>
 #include <cstdio>
 
-IrrigationController::IrrigationController(SensorController& sensorController) : sensorController_(sensorController)
-{
-}
+#include "Common.hpp"
+#include "Config.hpp"
+#include "SensorController.hpp"
+#include "Types.hpp"
+
+IrrigationController::IrrigationController(SensorController& sensor_controller)
+    : sensor_controller_(sensor_controller)
+{}
 
 IrrigationController::~IrrigationController()
 {
-  if (initialized_)
-  {
-    stopWatering();
-  }
+    if (initialized_)
+    {
+        stop_watering();
+    }
 }
 
-auto IrrigationController::getMode() const -> IrrigationMode
+IrrigationMode IrrigationController::get_mode() const
 {
-  return mode_;
+    return mode_;
 }
 
-auto IrrigationController::isInitialized() const -> bool
+bool IrrigationController::is_initialized() const
 {
-  return initialized_ and mutex_ != nullptr;
+    return initialized_ and mutex_ != nullptr;
 }
 
-auto IrrigationController::isWatering() const -> bool
+bool IrrigationController::is_watering() const
 {
-  return isInitialized() and isWatering_;
+    return is_initialized() and is_watering_;
 }
 
-auto IrrigationController::init() -> bool
+bool IrrigationController::init()
 {
-  if (initialized_)
-  {
+    if (initialized_)
+    {
+        return true;
+    }
+
+    printf("[IrrigationController] Initializing...\n");
+
+    mutex_ = xSemaphoreCreateRecursiveMutex();
+    if (mutex_ == nullptr) [[unlikely]]
+    {
+        printf("[IrrigationController] Failed to create mutex!\n");
+        return false;
+    }
+
+    gpio_init(config::kPumpControlPin);
+    gpio_set_dir(config::kPumpControlPin, GPIO_OUT);
+    activate_water_pump(false);
+
+    initialized_ = true;
+    printf("[IrrigationController] Initialization complete\n");
     return true;
-  }
-
-  printf("[IrrigationController] Initializing...\n");
-
-  mutex_ = xSemaphoreCreateRecursiveMutex();
-  if (mutex_ == nullptr) [[unlikely]]
-  {
-    printf("[IrrigationController] Failed to create mutex!\n");
-    return false;
-  }
-
-  gpio_init(Config::PUMP_CONTROL_PIN);
-  gpio_set_dir(Config::PUMP_CONTROL_PIN, GPIO_OUT);
-  activateWaterPump(false);
-
-  initialized_ = true;
-  printf("[IrrigationController] Initialization complete\n");
-  return true;
 }
 
-void IrrigationController::update(const SensorData& sensorData)
+void IrrigationController::update(const SensorData& sensor_data)
 {
-  if (not isInitialized()) [[unlikely]]
-  {
-    return;
-  }
+    if (not is_initialized()) [[unlikely]]
+    {
+        return;
+    }
 
-  xSemaphoreTakeRecursive(mutex_, portMAX_DELAY);
+    xSemaphoreTakeRecursive(mutex_, portMAX_DELAY);
 
-  lastSensorData_ = sensorData;
-  sleepHintMs_    = Config::IRRIGATION_ACTIVE_TICK_MS;
+    last_sensor_data_ = sensor_data;
+    sleep_hint_ms_    = config::kIrrigationActiveTickMs;
 
-  if (mode_ == IrrigationMode::HUMIDITY)
-  {
-    handleHumidityBasedMode(sensorData);
-  }
+    if (mode_ == IrrigationMode::Humidity)
+    {
+        handle_humidity_based_mode(sensor_data);
+    }
 
-  if (mode_ == IrrigationMode::EVAPOTRANSPIRATION)
-  {
-    handleEvapotranspirationMode(sensorData);
-  }
+    if (mode_ == IrrigationMode::Evapotranspiration)
+    {
+        handle_evapotranspiration_mode(sensor_data);
+    }
 
-  checkWateringTimeout();
+    check_watering_timeout();
 
-  xSemaphoreGiveRecursive(mutex_);
+    xSemaphoreGiveRecursive(mutex_);
 }
 
-void IrrigationController::checkWateringTimeout()
+void IrrigationController::check_watering_timeout()
 {
-  if (not isInitialized()) [[unlikely]]
-  {
-    return;
-  }
+    if (not is_initialized()) [[unlikely]]
+    {
+        return;
+    }
 
-  xSemaphoreTakeRecursive(mutex_, portMAX_DELAY);
-  if (not isWatering())
-  {
+    xSemaphoreTakeRecursive(mutex_, portMAX_DELAY);
+    if (not is_watering())
+    {
+        xSemaphoreGiveRecursive(mutex_);
+        return;
+    }
+
+    const auto water_level = sensor_controller_.read_water_level();
+    if (water_level.is_empty())
+    {
+        printf("[IrrigationController] Emergency stop: Water empty!\n");
+        stop_watering();
+        xSemaphoreGiveRecursive(mutex_);
+        return;
+    }
+
+    const auto now = utils::get_time_since_boot();
+    if ((now - watering_start_time_) >= watering_duration_)
+    {
+        printf("[IrrigationController] Watering duration elapsed, stopping\n");
+        stop_watering();
+    }
     xSemaphoreGiveRecursive(mutex_);
-    return;
-  }
-
-  const auto waterLevel = sensorController_.readWaterLevel();
-  if (waterLevel.isEmpty())
-  {
-    printf("[IrrigationController] Emergency stop: Water empty!\n");
-    stopWatering();
-    xSemaphoreGiveRecursive(mutex_);
-    return;
-  }
-
-  const auto now = Utils::getTimeSinceBoot();
-  if ((now - wateringStartTime_) >= wateringDuration_)
-  {
-    printf("[IrrigationController] Watering duration elapsed, stopping\n");
-    stopWatering();
-  }
-  xSemaphoreGiveRecursive(mutex_);
 }
 
-void IrrigationController::startWatering(const uint32_t durationMs)
+void IrrigationController::start_watering(const uint32_t duration_ms)
 {
-  if (not isInitialized()) [[unlikely]]
-  {
-    return;
-  }
+    if (not is_initialized()) [[unlikely]]
+    {
+        return;
+    }
 
-  xSemaphoreTakeRecursive(mutex_, portMAX_DELAY);
+    xSemaphoreTakeRecursive(mutex_, portMAX_DELAY);
 
-  if (isWatering())
-  {
+    if (is_watering())
+    {
+        xSemaphoreGiveRecursive(mutex_);
+        return;
+    }
+
+    const auto water_level = sensor_controller_.read_water_level();
+    if (water_level.is_empty())
+    {
+        printf("[IrrigationController] Cannot start watering: Tank is empty!\n");
+        xSemaphoreGiveRecursive(mutex_);
+        return;
+    }
+
+    if (not can_start_watering())
+    {
+        printf("[IrrigationController] Cannot start watering (cooldown period)\n");
+        xSemaphoreGiveRecursive(mutex_);
+        return;
+    }
+
+    watering_duration_ = std::clamp(duration_ms, config::kMinWateringDurationMs, config::kMaxWateringDurationMs);
+
+    is_watering_         = true;
+    watering_start_time_ = utils::get_time_since_boot();
+    sleep_hint_ms_       = config::kIrrigationActiveTickMs;
+
+    printf("[%u]Turning water pump ON...\n", watering_start_time_);
+    printf("[IrrigationController] Starting watering for %u ms\n", watering_duration_);
+
+    activate_water_pump(true);
+
     xSemaphoreGiveRecursive(mutex_);
-    return;
-  }
-
-  const auto waterLevel = sensorController_.readWaterLevel();
-  if (waterLevel.isEmpty())
-  {
-    printf("[IrrigationController] Cannot start watering: Tank is empty!\n");
-    xSemaphoreGiveRecursive(mutex_);
-    return;
-  }
-
-  if (not canStartWatering())
-  {
-    printf("[IrrigationController] Cannot start watering (cooldown period)\n");
-    xSemaphoreGiveRecursive(mutex_);
-    return;
-  }
-
-  wateringDuration_ = std::clamp(durationMs, Config::MIN_WATERING_DURATION_MS, Config::MAX_WATERING_DURATION_MS);
-
-  isWatering_        = true;
-  wateringStartTime_ = Utils::getTimeSinceBoot();
-  sleepHintMs_       = Config::IRRIGATION_ACTIVE_TICK_MS;
-
-  printf("[%u]Turning water pump ON...\n", wateringStartTime_);
-  printf("[IrrigationController] Starting watering for %u ms\n", wateringDuration_);
-
-  activateWaterPump(true);
-
-  xSemaphoreGiveRecursive(mutex_);
 }
 
-void IrrigationController::stopWatering()
+void IrrigationController::stop_watering()
 {
-  if (not isInitialized()) [[unlikely]]
-  {
-    return;
-  }
+    if (not is_initialized()) [[unlikely]]
+    {
+        return;
+    }
 
-  xSemaphoreTakeRecursive(mutex_, portMAX_DELAY);
+    xSemaphoreTakeRecursive(mutex_, portMAX_DELAY);
 
-  if (not isWatering())
-  {
+    if (not is_watering())
+    {
+        xSemaphoreGiveRecursive(mutex_);
+        return;
+    }
+
+    is_watering_        = false;
+    last_watering_time_ = utils::get_time_since_boot();
+    sleep_hint_ms_      = config::kIrrigationActiveTickMs;
+
+    printf("[%u]Turning water pump OFF...\n", last_watering_time_);
+    printf("[IrrigationController] Stopping watering\n");
+
+    activate_water_pump(false);
+
     xSemaphoreGiveRecursive(mutex_);
-    return;
-  }
-
-  isWatering_       = false;
-  lastWateringTime_ = Utils::getTimeSinceBoot();
-  sleepHintMs_      = Config::IRRIGATION_ACTIVE_TICK_MS;
-
-  printf("[%u]Turning water pump OFF...\n", lastWateringTime_);
-  printf("[IrrigationController] Stopping watering\n");
-
-  activateWaterPump(false);
-
-  xSemaphoreGiveRecursive(mutex_);
 }
 
-void IrrigationController::setMode(const IrrigationMode mode)
+void IrrigationController::set_mode(const IrrigationMode mode)
 {
-  if (not isInitialized()) [[unlikely]]
-  {
+    if (not is_initialized()) [[unlikely]]
+    {
+        mode_ = mode;
+        return;
+    }
+
+    xSemaphoreTakeRecursive(mutex_, portMAX_DELAY);
+
+    if (mode_ == mode)
+    {
+        xSemaphoreGiveRecursive(mutex_);
+        return;
+    }
+
+    printf("[IrrigationController] Changing mode to %d\n", static_cast<int>(mode));
+
+    if (mode == IrrigationMode::Off and is_watering_)
+    {
+        stop_watering();
+    }
+
     mode_ = mode;
-    return;
-  }
-
-  xSemaphoreTakeRecursive(mutex_, portMAX_DELAY);
-
-  if (mode_ == mode)
-  {
     xSemaphoreGiveRecursive(mutex_);
-    return;
-  }
-
-  printf("[IrrigationController] Changing mode to %d\n", static_cast<int>(mode));
-
-  if (mode == IrrigationMode::OFF and isWatering_)
-  {
-    stopWatering();
-  }
-
-  mode_ = mode;
-  xSemaphoreGiveRecursive(mutex_);
 }
 
-auto IrrigationController::nextSleepHintMs() const -> uint32_t
+uint32_t IrrigationController::next_sleep_hint_ms() const
 {
-  if (isWatering())
-  {
-    return Config::IRRIGATION_ACTIVE_TICK_MS;
-  }
-  return sleepHintMs_;
-}
-
-void IrrigationController::activateWaterPump(const bool enable)
-{
-  gpio_put(Config::PUMP_CONTROL_PIN, enable);
-}
-
-auto IrrigationController::shouldStartWatering() const -> bool
-{
-  if (not sensorController_.isInitialized())
-  {
-    return false;
-  }
-
-  const auto soilData = sensorController_.readSoilMoisture();
-  if (not soilData.valid) [[unlikely]]
-  {
-    return false;
-  }
-
-  const auto waterLevel = sensorController_.readWaterLevel();
-  if (not waterLevel.isValid()) [[unlikely]]
-  {
-    return false;
-  }
-  if (waterLevel.isLow())
-  {
-    return false;
-  }
-
-  return soilData.percentage < Config::SOIL_MOISTURE_DRY_THRESHOLD;
-}
-
-auto IrrigationController::canStartWatering() const -> bool
-{
-  if (lastWateringTime_ == 0)
-  {
-    return true;
-  }
-
-  const auto now           = Utils::getTimeSinceBoot();
-  const auto timeSinceLast = now - lastWateringTime_;
-
-  return timeSinceLast >= Config::WATERING_COOLDOWN_MS;
-}
-
-void IrrigationController::handleHumidityBasedMode(const SensorData& sensorData)
-{
-  if (isWatering())
-  {
-    if (sensorData.soil.valid and sensorData.soil.percentage >= Config::SOIL_MOISTURE_WET_THRESHOLD)
+    if (is_watering())
     {
-      printf("[IrrigationController] Soil moisture sufficient, stopping early\n");
-      stopWatering();
+        return config::kIrrigationActiveTickMs;
     }
-    return;
-  }
-
-  if (shouldStartWatering() and canStartWatering())
-  {
-    startWatering();
-  }
+    return sleep_hint_ms_;
 }
 
-void IrrigationController::handleEvapotranspirationMode(const SensorData& sensorData)
+void IrrigationController::activate_water_pump(const bool enable)
 {
-  const auto& env        = sensorData.environment;
-  const auto& soil       = sensorData.soil;
-  const auto& waterLevel = sensorData.water;
+    gpio_put(config::kPumpControlPin, enable);
+}
 
-  if (isWatering())
-  {
-    if (soil.isValid() and soil.percentage >= Config::SOIL_MOISTURE_WET_THRESHOLD)
+bool IrrigationController::should_start_watering() const
+{
+    if (not sensor_controller_.is_initialized())
     {
-      printf("[IrrigationController] Soil moisture sufficient, stopping early\n");
-      stopWatering();
+        return false;
     }
-    return;
-  }
 
-  if ((not env.isValid()) or (not soil.isValid())) [[unlikely]]
-  {
-    handleHumidityBasedMode(sensorData);
-    return;
-  }
+    const auto soil_data = sensor_controller_.read_soil_moisture();
+    if (not soil_data.valid) [[unlikely]]
+    {
+        return false;
+    }
 
-  if ((not waterLevel.isValid()) or waterLevel.isLow())
-  {
-    return;
-  }
+    const auto water_level = sensor_controller_.read_water_level();
+    if (not water_level.is_valid()) [[unlikely]]
+    {
+        return false;
+    }
+    if (water_level.is_low())
+    {
+        return false;
+    }
 
-  lastSoilPercentage_ = soil.percentage;
-
-  if (soil.percentage < Config::SOIL_MOISTURE_DRY_THRESHOLD)
-  {
-    startWatering();
-    return;
-  }
-
-  const auto dropPerHour = computeEvapoLossPerHour(env);
-  if (dropPerHour <= 0.0F)
-  {
-    sleepHintMs_ = Config::EVAPO_MAX_SLEEP_MS;
-    return;
-  }
-
-  const auto marginPct        = soil.percentage - Config::SOIL_MOISTURE_DRY_THRESHOLD;
-  const auto hoursUntilDry    = marginPct / dropPerHour;
-  const auto projectedSleepMs = hoursUntilDry * 3'600'000.0;
-  const auto clampedSleepMs   = std::clamp(projectedSleepMs, static_cast<double>(Config::IRRIGATION_ACTIVE_TICK_MS),
-                                           static_cast<double>(Config::EVAPO_MAX_SLEEP_MS));
-
-  sleepHintMs_ = static_cast<uint32_t>(clampedSleepMs);
-
-  printf("[IrrigationController] ET forecast: %.2f%%/h, next check in %u ms\n", dropPerHour, sleepHintMs_);
+    return soil_data.percentage < config::kSoilMoistureDryThreshold;
 }
 
-auto IrrigationController::computeEvapoLossPerHour(const EnvironmentData& env) -> float
+bool IrrigationController::can_start_watering() const
 {
-  const auto tempC    = env.temperature;
-  const auto humidity = std::clamp(env.humidity, 0.0F, 100.0F);
+    if (last_watering_time_ == 0)
+    {
+        return true;
+    }
 
-  const auto satVapor = 0.6108F * std::exp((17.27F * tempC) / (tempC + 237.3F));
-  const auto vpd      = satVapor * (1.0F - (humidity / 100.0F));
+    const auto now             = utils::get_time_since_boot();
+    const auto time_since_last = now - last_watering_time_;
 
-  const auto pressureK      = env.pressure * 0.001F;
-  const auto pressureFactor = std::max(0.7F, pressureK / 101.325F);
+    return time_since_last >= config::kWateringCooldownMs;
+}
 
-  return std::max(0.0F, (0.12F + 0.45F * vpd) * pressureFactor);
+void IrrigationController::handle_humidity_based_mode(const SensorData& sensor_data)
+{
+    if (is_watering())
+    {
+        if (sensor_data.soil.valid and sensor_data.soil.percentage >= config::kSoilMoistureWetThreshold)
+        {
+            printf("[IrrigationController] Soil moisture sufficient, stopping early\n");
+            stop_watering();
+        }
+        return;
+    }
+
+    if (should_start_watering() and can_start_watering())
+    {
+        start_watering();
+    }
+}
+
+void IrrigationController::handle_evapotranspiration_mode(const SensorData& sensor_data)
+{
+    const auto& env         = sensor_data.environment;
+    const auto& soil        = sensor_data.soil;
+    const auto& water_level = sensor_data.water;
+
+    if (is_watering())
+    {
+        if (soil.is_valid() and soil.percentage >= config::kSoilMoistureWetThreshold)
+        {
+            printf("[IrrigationController] Soil moisture sufficient, stopping early\n");
+            stop_watering();
+        }
+        return;
+    }
+
+    if ((not env.is_valid()) or (not soil.is_valid())) [[unlikely]]
+    {
+        handle_humidity_based_mode(sensor_data);
+        return;
+    }
+
+    if ((not water_level.is_valid()) or water_level.is_low())
+    {
+        return;
+    }
+
+    last_soil_percentage_ = soil.percentage;
+
+    if (soil.percentage < config::kSoilMoistureDryThreshold)
+    {
+        start_watering();
+        return;
+    }
+
+    const auto drop_per_hour = compute_evapo_loss_per_hour(env);
+    if (drop_per_hour <= 0.0F)
+    {
+        sleep_hint_ms_ = config::kEvapoMaxSleepMs;
+        return;
+    }
+
+    const auto margin_pct         = soil.percentage - config::kSoilMoistureDryThreshold;
+    const auto hours_until_dry    = margin_pct / drop_per_hour;
+    const auto projected_sleep_ms = hours_until_dry * 3'600'000.0;
+    const auto clamped_sleep_ms   = std::clamp(projected_sleep_ms,
+                                             static_cast<double>(config::kIrrigationActiveTickMs),
+                                             static_cast<double>(config::kEvapoMaxSleepMs));
+
+    sleep_hint_ms_ = static_cast<uint32_t>(clamped_sleep_ms);
+
+    printf("[IrrigationController] ET forecast: %.2f%%/h, next check in %u ms\n", drop_per_hour, sleep_hint_ms_);
+}
+
+float IrrigationController::compute_evapo_loss_per_hour(const EnvironmentData& env)
+{
+    const auto temp_c   = env.temperature;
+    const auto humidity = std::clamp(env.humidity, 0.0F, 100.0F);
+
+    const auto sat_vapor = 0.6108F * std::exp((17.27F * temp_c) / (temp_c + 237.3F));
+    const auto vpd       = sat_vapor * (1.0F - (humidity / 100.0F));
+
+    const auto pressure_k      = env.pressure * 0.001F;
+    const auto pressure_factor = std::max(0.7F, pressure_k / 101.325F);
+
+    return std::max(0.0F, (0.12F + 0.45F * vpd) * pressure_factor);
 }

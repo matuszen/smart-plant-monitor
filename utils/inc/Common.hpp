@@ -2,9 +2,9 @@
 
 #include <cstdint>
 
-namespace Utils
+namespace utils
 {
 
-auto getTimeSinceBoot() -> uint32_t;
+uint32_t get_time_since_boot();
 
-}  // namespace Utils
+}  // namespace utils

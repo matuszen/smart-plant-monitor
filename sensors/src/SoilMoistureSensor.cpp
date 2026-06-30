@@ -1,6 +1,4 @@
 #include "SoilMoistureSensor.hpp"
-#include "Config.hpp"
-#include "Types.hpp"
 
 #include <hardware/adc.h>
 #include <hardware/gpio.h>
@@ -11,76 +9,78 @@
 #include <cstdio>
 #include <optional>
 
-SoilMoistureSensor::SoilMoistureSensor(const uint8_t adcPin, const uint8_t adcChannel, const uint8_t powerPin)
-  : adcPin_(adcPin), adcChannel_(adcChannel), powerPin_(powerPin)
+#include "Config.hpp"
+#include "Types.hpp"
+
+SoilMoistureSensor::SoilMoistureSensor(const uint8_t adc_pin, const uint8_t adc_channel, const uint8_t power_pin)
+    : adc_pin_(adc_pin), adc_channel_(adc_channel), power_pin_(power_pin)
+{}
+
+bool SoilMoistureSensor::init()
 {
+    if (initialized_)
+    {
+        return true;
+    }
+
+    adc_init();
+    adc_gpio_init(adc_pin_);
+
+    gpio_init(power_pin_);
+    gpio_set_dir(power_pin_, GPIO_OUT);
+    gpio_put(power_pin_, false);
+
+    initialized_ = true;
+    return initialized_;
 }
 
-auto SoilMoistureSensor::init() -> bool
+std::optional<SoilMoistureData> SoilMoistureSensor::read()
 {
-  if (initialized_)
-  {
-    return true;
-  }
+    if (not initialized_ and not init()) [[unlikely]]
+    {
+        return std::nullopt;
+    }
 
-  adc_init();
-  adc_gpio_init(adcPin_);
+    SoilMoistureData data{};
 
-  gpio_init(powerPin_);
-  gpio_set_dir(powerPin_, GPIO_OUT);
-  gpio_put(powerPin_, false);
+    gpio_put(power_pin_, true);
+    sleep_ms(config::kSoilMoisturePowerUpMs);
+    data.raw_value = read_adc(adc_channel_);
+    gpio_put(power_pin_, false);
 
-  initialized_ = true;
-  return initialized_;
+    data.percentage = 100.0F - map_to_percentage(data.raw_value, soil_wet_value_, soil_dry_value_);
+    data.percentage = std::clamp(data.percentage, 0.0F, 100.0F);
+    data.valid      = true;
+
+    return data;
 }
 
-auto SoilMoistureSensor::read() -> std::optional<SoilMoistureData>
+void SoilMoistureSensor::calibrate(const uint16_t dry_value, const uint16_t wet_value)
 {
-  if (not initialized_ and not init()) [[unlikely]]
-  {
-    return std::nullopt;
-  }
-
-  SoilMoistureData data{};
-
-  gpio_put(powerPin_, true);
-  sleep_ms(Config::SOIL_MOISTURE_POWER_UP_MS);
-  data.rawValue = readADC(adcChannel_);
-  gpio_put(powerPin_, false);
-
-  data.percentage = 100.0F - mapToPercentage(data.rawValue, soilWetValue_, soilDryValue_);
-  data.percentage = std::clamp(data.percentage, 0.0F, 100.0F);
-  data.valid      = true;
-
-  return data;
+    soil_dry_value_ = dry_value;
+    soil_wet_value_ = wet_value;
+    printf("[SoilMoistureSensor] Calibrated: dry=%u, wet=%u\n", dry_value, wet_value);
 }
 
-void SoilMoistureSensor::calibrate(const uint16_t dryValue, const uint16_t wetValue)
+uint16_t SoilMoistureSensor::read_adc(const uint8_t channel)
 {
-  soilDryValue_ = dryValue;
-  soilWetValue_ = wetValue;
-  printf("[SoilMoistureSensor] Calibrated: dry=%u, wet=%u\n", dryValue, wetValue);
+    adc_select_input(channel);
+    return adc_read();
 }
 
-auto SoilMoistureSensor::readADC(const uint8_t channel) -> uint16_t
+float SoilMoistureSensor::map_to_percentage(const uint16_t value, const uint16_t min_val, const uint16_t max_val)
 {
-  adc_select_input(channel);
-  return adc_read();
-}
-
-auto SoilMoistureSensor::mapToPercentage(const uint16_t value, const uint16_t minVal, const uint16_t maxVal) -> float
-{
-  if (maxVal <= minVal)
-  {
-    return 0.0F;
-  }
-  if (value <= minVal)
-  {
-    return 0.0F;
-  }
-  if (value >= maxVal)
-  {
-    return 100.0F;
-  }
-  return (static_cast<float>(value - minVal) / static_cast<float>(maxVal - minVal)) * 100.0F;
+    if (max_val <= min_val)
+    {
+        return 0.0F;
+    }
+    if (value <= min_val)
+    {
+        return 0.0F;
+    }
+    if (value >= max_val)
+    {
+        return 100.0F;
+    }
+    return (static_cast<float>(value - min_val) / static_cast<float>(max_val - min_val)) * 100.0F;
 }

@@ -1,8 +1,4 @@
 #include "ButtonTask.hpp"
-#include "AppContext.hpp"
-
-#include "Common.hpp"
-#include "Config.hpp"
 
 #include <FreeRTOS.h>
 #include <hardware/gpio.h>
@@ -13,79 +9,83 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "AppContext.hpp"
+#include "Common.hpp"
+#include "Config.hpp"
+
 namespace
 {
 
-void handleButtonRelease(AppContext& ctx, const uint32_t heldMs, bool& rebootSent)
+void handle_button_release(AppContext& ctx, const uint32_t held_ms, bool& reboot_sent)
 {
-  if (rebootSent)
-  {
-    rebootSent = false;
-    return;
-  }
-
-  printf("[Button] Released after %u ms\n", heldMs);
-
-  if (heldMs >= Config::BUTTON_AP_MIN_MS and heldMs < Config::BUTTON_REBOOT_MS)
-  {
-    const WifiCommand cmd = WifiCommand::START_PROVISIONING;
-    if (ctx.wifiCommandQueue != nullptr)
+    if (reboot_sent)
     {
-      xQueueSend(ctx.wifiCommandQueue, &cmd, 0);
-      if (ctx.apActive)
-      {
-        ctx.apCancel = true;
-      }
-      printf("[Button] AP toggle requested after %u ms hold\n", heldMs);
+        reboot_sent = false;
+        return;
     }
-  }
+
+    printf("[Button] Released after %u ms\n", held_ms);
+
+    if (held_ms >= config::kButtonApMinMs and held_ms < config::kButtonRebootMs)
+    {
+        const WifiCommand cmd = WifiCommand::StartProvisioning;
+        if (ctx.wifi_command_queue != nullptr)
+        {
+            xQueueSend(ctx.wifi_command_queue, &cmd, 0);
+            if (ctx.ap_active)
+            {
+                ctx.ap_cancel = true;
+            }
+            printf("[Button] ap toggle requested after %u ms hold\n", held_ms);
+        }
+    }
 }
 
-void handleButtonHold(AppContext& ctx, const uint32_t heldMs, bool& rebootSent)
+void handle_button_hold(AppContext& ctx, const uint32_t held_ms, bool& reboot_sent)
 {
-  if (heldMs >= Config::BUTTON_REBOOT_MS)
-  {
-    const WifiCommand cmd = WifiCommand::REBOOT;
-    if (ctx.wifiCommandQueue != nullptr)
+    if (held_ms >= config::kButtonRebootMs)
     {
-      xQueueSend(ctx.wifiCommandQueue, &cmd, 0);
-      rebootSent   = true;
-      ctx.apCancel = true;
-      printf("[Button] Reboot requested after %u ms hold\n", heldMs);
+        const WifiCommand cmd = WifiCommand::Reboot;
+        if (ctx.wifi_command_queue != nullptr)
+        {
+            xQueueSend(ctx.wifi_command_queue, &cmd, 0);
+            reboot_sent   = true;
+            ctx.ap_cancel = true;
+            printf("[Button] Reboot requested after %u ms hold\n", held_ms);
+        }
     }
-  }
 }
 
 }  // namespace
 
-void buttonTask(void* const params)
+void button_task(void* const params)
 {
-  auto* ctx = static_cast<AppContext*>(params);
+    auto* ctx = static_cast<AppContext*>(params);
 
-  bool     pressed    = false;
-  bool     rebootSent = false;
-  uint32_t pressedAt  = 0;
+    bool     pressed     = false;
+    bool     reboot_sent = false;
+    uint32_t pressed_at  = 0;
 
-  while (true)
-  {
-    const bool isPressed = gpio_get(Config::BUTTON_PIN);
-
-    if (isPressed and not pressed)
+    while (true)
     {
-      pressed   = true;
-      pressedAt = Utils::getTimeSinceBoot();
-    }
-    else if (not isPressed and pressed)
-    {
-      handleButtonRelease(*ctx, Utils::getTimeSinceBoot() - pressedAt, rebootSent);
-      pressed = false;
-    }
+        const bool is_pressed = gpio_get(config::kButtonPin);
 
-    if (pressed and not rebootSent)
-    {
-      handleButtonHold(*ctx, Utils::getTimeSinceBoot() - pressedAt, rebootSent);
-    }
+        if (is_pressed and not pressed)
+        {
+            pressed    = true;
+            pressed_at = utils::get_time_since_boot();
+        }
+        else if (not is_pressed and pressed)
+        {
+            handle_button_release(*ctx, utils::get_time_since_boot() - pressed_at, reboot_sent);
+            pressed = false;
+        }
 
-    vTaskDelay(pdMS_TO_TICKS(50));
-  }
+        if (pressed and not reboot_sent)
+        {
+            handle_button_hold(*ctx, utils::get_time_since_boot() - pressed_at, reboot_sent);
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
 }

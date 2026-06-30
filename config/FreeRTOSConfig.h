@@ -70,12 +70,12 @@
 #define configKERNEL_INTERRUPT_PRIORITY 255
 #define configMAX_SYSCALL_INTERRUPT_PRIORITY 16
 
-#define configASSERT(x)                                                                                                \
-  if ((x) == 0)                                                                                                        \
-  {                                                                                                                    \
-    portDISABLE_INTERRUPTS();                                                                                          \
-    for (;;)                                                                                                           \
-      ;                                                                                                                \
-  }
+#define configASSERT(x)           \
+    if ((x) == 0)                 \
+    {                             \
+        portDISABLE_INTERRUPTS(); \
+        for (;;)                  \
+            ;                     \
+    }
 
 #endif /* FREERTOS_CONFIG_H */

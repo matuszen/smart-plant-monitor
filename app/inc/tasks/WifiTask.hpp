@@ -2,14 +2,13 @@
 
 #include "AppContext.hpp"
 #include "ConnectionController.hpp"
-
 #include "MQTTClient.hpp"
 
 struct WifiTaskContext
 {
-  ConnectionController* provisioner;
-  MQTTClient*           mqttClient;
-  AppContext*           appContext;
+    ConnectionController* provisioner;
+    MQTTClient*           mqtt_client;
+    AppContext*           app_context;
 };
 
-void wifiProvisionTask(void* params);
+void wifi_provision_task(void* params);

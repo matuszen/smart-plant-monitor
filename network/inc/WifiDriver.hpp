@@ -5,31 +5,31 @@
 class WifiDriver final
 {
 public:
-  enum class Interface : uint8_t
-  {
-    STA,
-    AP,
-  };
+    enum class Interface : uint8_t
+    {
+        Station,
+        AccessPoint,
+    };
 
-  WifiDriver()  = default;
-  ~WifiDriver() = default;
+    WifiDriver()  = default;
+    ~WifiDriver() = default;
 
-  WifiDriver(const WifiDriver&)                    = delete;
-  auto operator=(const WifiDriver&) -> WifiDriver& = delete;
-  WifiDriver(WifiDriver&&)                         = delete;
-  auto operator=(WifiDriver&&) -> WifiDriver&      = delete;
+    WifiDriver(const WifiDriver&)            = delete;
+    WifiDriver& operator=(const WifiDriver&) = delete;
+    WifiDriver(WifiDriver&&)                 = delete;
+    WifiDriver& operator=(WifiDriver&&)      = delete;
 
-  auto init() -> bool;
+    bool init();
 
-  auto        connectSta(const char* ssid, const char* password, uint32_t timeoutMs) -> bool;
-  static void disconnectSta();
+    bool        connect_sta(const char* ssid, const char* password, uint32_t timeout_ms);
+    static void disconnect_sta();
 
-  auto        startAp(const char* ssid, const char* password) -> bool;
-  static void stopAp();
+    bool        start_ap(const char* ssid, const char* password);
+    static void stop_ap();
 
-  void        setHostname(const char* hostname) const;
-  static void logIpInfo(Interface interface);
+    void        set_hostname(const char* hostname) const;
+    static void log_ip_info(Interface interface);
 
 private:
-  bool initialized_ = false;
+    bool initialized_ = false;
 };

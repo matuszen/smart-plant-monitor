@@ -2,16 +2,15 @@
 
 #include "AppContext.hpp"
 #include "IrrigationController.hpp"
-#include "SensorController.hpp"
-
 #include "MQTTClient.hpp"
+#include "SensorController.hpp"
 
 struct SensorTaskContext
 {
-  SensorController*     sensorController;
-  IrrigationController* irrigationController;
-  AppContext*           appContext;
-  MQTTClient*           mqttClient;
+    SensorController*     sensor_controller;
+    IrrigationController* irrigation_controller;
+    AppContext*           app_context;
+    MQTTClient*           mqtt_client;
 };
 
-void sensorTask(void* params);
+void sensor_task(void* params);

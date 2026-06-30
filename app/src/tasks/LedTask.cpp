@@ -1,8 +1,4 @@
 #include "LedTask.hpp"
-#include "AppContext.hpp"
-
-#include "Common.hpp"
-#include "Config.hpp"
 
 #include <FreeRTOS.h>
 #include <hardware/gpio.h>
@@ -12,58 +8,62 @@
 
 #include <cstdint>
 
-void ledTask(void* const params)
+#include "AppContext.hpp"
+#include "Common.hpp"
+#include "Config.hpp"
+
+void led_task(void* const params)
 {
-  auto* ctx = static_cast<AppContext*>(params);
+    auto* ctx = static_cast<AppContext*>(params);
 
-  bool     networkOn         = false;
-  uint32_t lastNetworkToggle = 0;
+    bool     network_on          = false;
+    uint32_t last_network_toggle = 0;
 
-  constexpr uint32_t connectBlinkMs   = 400;
-  constexpr uint32_t provisionBlinkMs = 150;
-  constexpr uint32_t connectedBlinkMs = 1000;
+    constexpr uint32_t connect_blink_ms   = 400;
+    constexpr uint32_t provision_blink_ms = 150;
+    constexpr uint32_t connected_blink_ms = 1000;
 
-  while (true)
-  {
-    const auto now = Utils::getTimeSinceBoot();
-    const auto led = ctx->readLedState();
-
-    gpio_put(Config::LED_STATUS_PIN, led.activity);
-
-    switch (led.network)
+    while (true)
     {
-      case NetworkLedState::MQTT_CONNECTED:
-        networkOn = true;
-        break;
-      case NetworkLedState::CONNECTED:
-        if ((now - lastNetworkToggle) >= connectedBlinkMs)
-        {
-          networkOn         = not networkOn;
-          lastNetworkToggle = now;
-        }
-        break;
-      case NetworkLedState::PROVISIONING:
-        if ((now - lastNetworkToggle) >= provisionBlinkMs)
-        {
-          networkOn         = not networkOn;
-          lastNetworkToggle = now;
-        }
-        break;
-      case NetworkLedState::CONNECTING:
-        if ((now - lastNetworkToggle) >= connectBlinkMs)
-        {
-          networkOn         = not networkOn;
-          lastNetworkToggle = now;
-        }
-        break;
-      case NetworkLedState::OFF:
-      default:
-        networkOn = false;
-        break;
-    }
-    gpio_put(Config::LED_NETWORK_PIN, networkOn);
-    gpio_put(Config::LED_ERROR_PIN, led.isError());
+        const auto now = utils::get_time_since_boot();
+        const auto led = ctx->read_led_state();
 
-    vTaskDelay(pdMS_TO_TICKS(50));
-  }
+        gpio_put(config::kLedStatusPin, led.activity);
+
+        switch (led.network)
+        {
+            case NetworkLedState::MqttConnected:
+                network_on = true;
+                break;
+            case NetworkLedState::Connected:
+                if ((now - last_network_toggle) >= connected_blink_ms)
+                {
+                    network_on          = not network_on;
+                    last_network_toggle = now;
+                }
+                break;
+            case NetworkLedState::Provisioning:
+                if ((now - last_network_toggle) >= provision_blink_ms)
+                {
+                    network_on          = not network_on;
+                    last_network_toggle = now;
+                }
+                break;
+            case NetworkLedState::Connecting:
+                if ((now - last_network_toggle) >= connect_blink_ms)
+                {
+                    network_on          = not network_on;
+                    last_network_toggle = now;
+                }
+                break;
+            case NetworkLedState::Off:
+            default:
+                network_on = false;
+                break;
+        }
+        gpio_put(config::kLedNetworkPin, network_on);
+        gpio_put(config::kLedErrorPin, led.is_error());
+
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
 }

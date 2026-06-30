@@ -1,13 +1,3 @@
-#include "ConnectionController.hpp"
-#include "IrrigationController.hpp"
-#include "SensorController.hpp"
-#include "TaskEntry.hpp"
-
-#include "Config.hpp"
-#include "FlashManager.hpp"
-#include "MQTTClient.hpp"
-#include "Types.hpp"
-
 #include <FreeRTOS.h>
 #include <hardware/gpio.h>
 #include <hardware/watchdog.h>
@@ -21,72 +11,108 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "Config.hpp"
+#include "ConnectionController.hpp"
+#include "FlashManager.hpp"
+#include "IrrigationController.hpp"
+#include "MQTTClient.hpp"
+#include "SensorController.hpp"
+#include "TaskEntry.hpp"
+#include "Types.hpp"
+
 namespace
 {
 
-SensorController     sensorController;
-IrrigationController irrigationController(sensorController);
-MQTTClient           mqttClient(sensorController, irrigationController);
-ConnectionController connectionController;
-
-void initSystem()
+SensorController& sensor_controller()
 {
-  printf("\n");
-  printf("=================================================\n");
-  printf("  %.*s v%.*s\n", static_cast<int32_t>(Config::System::NAME.size()), Config::System::NAME.data(),
-         static_cast<int32_t>(Config::System::VERSION.size()), Config::System::VERSION.data());
-  printf("=================================================\n\n");
+    static SensorController instance;
+    return instance;
+}
 
-  if (not sensorController.init()) [[unlikely]]
-  {
-    printf("ERROR: SensorController initialization failed!\n");
-  }
+IrrigationController& irrigation_controller()
+{
+    static IrrigationController instance(sensor_controller());
+    return instance;
+}
 
-  if (not irrigationController.init()) [[unlikely]]
-  {
-    printf("ERROR: IrrigationController initialization failed!\n");
-  }
+MQTTClient& mqtt_client()
+{
+    static MQTTClient instance(sensor_controller(), irrigation_controller());
+    return instance;
+}
 
-  SystemConfig config;
-  if (FlashManager::loadConfig(config)) [[likely]]
-  {
-    irrigationController.setMode(config.irrigationMode);
-    printf("Configuration loaded. Irrigation Mode: %d\n", static_cast<int32_t>(config.irrigationMode));
-  }
+ConnectionController& connection_controller()
+{
+    static ConnectionController instance;
+    return instance;
+}
 
-  printf("\n=================================================\n");
-  printf("System Configuration:\n");
-  printf("- Environmental Sensor (BME280): GP%d (SDA), GP%d (SCL)\n", Config::BME280_SDA_PIN, Config::BME280_SCL_PIN);
-  printf("- Light (BH1750) on I2C%u: GP%d (SDA), GP%d (SCL) addr 0x%02X\n", Config::LIGHT_SENSOR_I2C_INSTANCE,
-         Config::LIGHT_SENSOR_SDA_PIN, Config::LIGHT_SENSOR_SCL_PIN, Config::LIGHT_SENSOR_I2C_ADDRESS);
-  printf("- Soil Moisture: GP%d (ADC%d)\n", Config::SOIL_MOISTURE_ADC_PIN, Config::SOIL_MOISTURE_ADC_CHANNEL);
-  printf("- Water Level: Grove sensor on I2C%u (addr 0x%02X/0x%02X)\n", Config::WATER_LEVEL_I2C_INSTANCE,
-         Config::WATER_LEVEL_LOW_ADDR, Config::WATER_LEVEL_HIGH_ADDR);
-  printf("- Pump control: GP%d\n", Config::PUMP_CONTROL_PIN);
-  printf("=================================================\n\n");
+void init_system()
+{
+    printf("\n");
+    printf("=================================================\n");
+    printf("  %.*s v%.*s\n",
+           config::system::kName.size(),
+           config::system::kName.data(),
+           config::system::kVersion.size(),
+           config::system::kVersion.data());
+    printf("=================================================\n\n");
 
-  printf("System ready! Starting tasks...\n\n");
+    if (not sensor_controller().init()) [[unlikely]]
+    {
+        printf("ERROR: SensorController initialization failed!\n");
+    }
+
+    if (not irrigation_controller().init()) [[unlikely]]
+    {
+        printf("ERROR: IrrigationController initialization failed!\n");
+    }
+
+    SystemConfig config;
+    if (FlashManager::load_config(config)) [[likely]]
+    {
+        irrigation_controller().set_mode(config.irrigation_mode);
+        printf("Configuration loaded. Irrigation Mode: %d\n", static_cast<int32_t>(config.irrigation_mode));
+    }
+
+    printf("\n=================================================\n");
+    printf("System Configuration:\n");
+    printf("- Environmental Sensor (BME280): GP%d (SDA), GP%d (SCL)\n", config::kBme280SdaPin, config::kBme280SclPin);
+    printf("- Light (BH1750) on I2C%u: GP%d (SDA), GP%d (SCL) addr 0x%02X\n",
+           config::kLightSensorI2cInstance,
+           config::kLightSensorSdaPin,
+           config::kLightSensorSclPin,
+           config::kLightSensorI2cAddress);
+    printf("- Soil Moisture: GP%d (ADC%d)\n", config::kSoilMoistureAdcPin, config::kSoilMoistureAdcChannel);
+    printf("- Water Level: Grove sensor on I2C%u (addr 0x%02X/0x%02X)\n",
+           config::kWaterLevelI2cInstance,
+           config::kWaterLevelLowAddr,
+           config::kWaterLevelHighAddr);
+    printf("- Pump control: GP%d\n", config::kPumpControlPin);
+    printf("=================================================\n\n");
+
+    printf("System ready! Starting tasks...\n\n");
 }
 
 }  // namespace
 
-auto main(const int /*argc*/, const char* const /*argv*/[]) -> int
+int main(const int /*argc*/, const char* const /*argv*/[])
 {
-  stdio_init_all();
-  watchdog_enable(Config::WATCHDOG_DELAY_MS, true);
+    stdio_init_all();
+    watchdog_enable(config::kWatchdogDelayMs, true);
 
-  if constexpr (Config::ENABLE_SERIAL_DEBUG)
-  {
-    sleep_ms(Config::INITIAL_DELAY_MS);
-  }
+    if constexpr (config::kEnableSerialDebug)
+    {
+        sleep_ms(config::kInitialDelayMs);
+    }
 
-  initSystem();
-  startAppTasks(irrigationController, mqttClient, connectionController);
+    init_system();
+    start_app_tasks(irrigation_controller(), mqtt_client(), connection_controller());
 
-  while (true)
-  {
-    tight_loop_contents();
-  }
+    while (true)
+    {
+        tight_loop_contents();
+    }
 
-  return 0;
+    return 0;
 }

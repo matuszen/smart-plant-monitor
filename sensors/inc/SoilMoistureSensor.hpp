@@ -1,45 +1,42 @@
 #pragma once
 
-#include "Config.hpp"
-#include "Types.hpp"
-
 #include <hardware/adc.h>
 #include <hardware/gpio.h>
 
 #include <cstdint>
 #include <optional>
 
+#include "Config.hpp"
+#include "Types.hpp"
+
 class SoilMoistureSensor final
 {
 public:
-  explicit SoilMoistureSensor(uint8_t adcPin     = Config::SOIL_MOISTURE_ADC_PIN,
-                              uint8_t adcChannel = Config::SOIL_MOISTURE_ADC_CHANNEL,
-                              uint8_t powerPin   = Config::SOIL_MOISTURE_POWER_UP_PIN);
-  ~SoilMoistureSensor() = default;
+    explicit SoilMoistureSensor(uint8_t adc_pin     = config::kSoilMoistureAdcPin,
+                                uint8_t adc_channel = config::kSoilMoistureAdcChannel,
+                                uint8_t power_pin   = config::kSoilMoisturePowerUpPin);
+    ~SoilMoistureSensor() = default;
 
-  SoilMoistureSensor(const SoilMoistureSensor&)                    = delete;
-  auto operator=(const SoilMoistureSensor&) -> SoilMoistureSensor& = delete;
-  SoilMoistureSensor(SoilMoistureSensor&&)                         = delete;
-  auto operator=(SoilMoistureSensor&&) -> SoilMoistureSensor&      = delete;
+    SoilMoistureSensor(const SoilMoistureSensor&)            = delete;
+    SoilMoistureSensor& operator=(const SoilMoistureSensor&) = delete;
+    SoilMoistureSensor(SoilMoistureSensor&&)                 = delete;
+    SoilMoistureSensor& operator=(SoilMoistureSensor&&)      = delete;
 
-  auto init() -> bool;
-  auto read() -> std::optional<SoilMoistureData>;
-  auto isAvailable() const -> bool
-  {
-    return initialized_;
-  }
+    bool                            init();
+    std::optional<SoilMoistureData> read();
+    bool                            is_available() const { return initialized_; }
 
-  void calibrate(uint16_t dryValue, uint16_t wetValue);
+    void calibrate(uint16_t dry_value, uint16_t wet_value);
 
 private:
-  uint8_t adcPin_      = 0;
-  uint8_t adcChannel_  = 0;
-  uint8_t powerPin_    = 0;
-  bool    initialized_ = false;
+    uint8_t adc_pin_     = 0;
+    uint8_t adc_channel_ = 0;
+    uint8_t power_pin_   = 0;
+    bool    initialized_ = false;
 
-  uint16_t soilDryValue_ = Config::SOIL_DRY_VALUE;
-  uint16_t soilWetValue_ = Config::SOIL_WET_VALUE;
+    uint16_t soil_dry_value_ = config::kSoilDryValue;
+    uint16_t soil_wet_value_ = config::kSoilWetValue;
 
-  static auto readADC(uint8_t channel) -> uint16_t;
-  static auto mapToPercentage(uint16_t value, uint16_t minVal, uint16_t maxVal) -> float;
+    static uint16_t read_adc(uint8_t channel);
+    static float    map_to_percentage(uint16_t value, uint16_t min_val, uint16_t max_val);
 };

@@ -1,40 +1,40 @@
-#include <cstdint>
-#include <cstdio>
-
 #include <hardware/gpio.h>
 #include <pico/stdio.h>
 #include <pico/time.h>
 
+#include <cstdint>
+#include <cstdio>
+
 namespace
 {
 
-inline constexpr uint8_t TRANSISTOR_BASE_PIN = 2;
+inline constexpr uint8_t kTransistorBasePin = 2;
 
-void setupHardware()
+void setup_hardware()
 {
-  stdio_init_all();
+    stdio_init_all();
 
-  gpio_init(TRANSISTOR_BASE_PIN);
-  gpio_set_dir(TRANSISTOR_BASE_PIN, GPIO_OUT);
+    gpio_init(kTransistorBasePin);
+    gpio_set_dir(kTransistorBasePin, GPIO_OUT);
 }
 
 }  // namespace
 
-auto main() -> int
+int main()
 {
-  setupHardware();
-  sleep_ms(5'000);
-  printf("Starting water pump test...\n");
+    setup_hardware();
+    sleep_ms(5'000);
+    printf("Starting water pump test...\n");
 
-  while (true)
-  {
-    printf("Turning water pump ON...\n");
-    gpio_put(TRANSISTOR_BASE_PIN, true);
-    sleep_ms(3'000);
-    printf("Turning water pump OFF...\n");
-    gpio_put(TRANSISTOR_BASE_PIN, false);
-    sleep_ms(3'000);
-  }
+    while (true)
+    {
+        printf("Turning water pump ON...\n");
+        gpio_put(kTransistorBasePin, true);
+        sleep_ms(3'000);
+        printf("Turning water pump OFF...\n");
+        gpio_put(kTransistorBasePin, false);
+        sleep_ms(3'000);
+    }
 
-  return 0;
+    return 0;
 }

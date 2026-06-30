@@ -1,69 +1,70 @@
 #pragma once
 
-#include "Types.hpp"
-
 #include <FreeRTOS.h>
-#include <portmacrocommon.h>
 #include <queue.h>
 #include <semphr.h>
 
 #include <array>
 #include <cstdint>
 
+#include "Types.hpp"
+
 enum class WifiCommand : uint8_t
 {
-  START_PROVISIONING,
-  REBOOT,
+    StartProvisioning,
+    Reboot,
 };
 
 enum class NetworkLedState : uint8_t
 {
-  OFF,
-  CONNECTING,
-  PROVISIONING,
-  CONNECTED,
-  MQTT_CONNECTED,
+    Off,
+    Connecting,
+    Provisioning,
+    Connected,
+    MqttConnected,
 };
 
 struct LedSharedState
 {
-  bool            sensorError = false;
-  bool            wifiError   = false;
-  bool            activity    = false;
-  NetworkLedState network     = NetworkLedState::OFF;
+    bool sensor_error = false;
+    bool wifi_error   = false;
+    bool activity     = false;
 
-  auto isError() const -> bool;
+    NetworkLedState network = NetworkLedState::Off;
+
+    bool is_error() const;
 };
 
 struct AppMessage
 {
-  enum class Type : uint8_t
-  {
-    SENSOR_DATA,
-    ACTIVITY_LOG
-  } type = Type::SENSOR_DATA;
+    enum class MessageType : uint8_t
+    {
+        SensorData,
+        ActivityLog
+    } type = MessageType::SensorData;
 
-  SensorData sensorData;
-  bool       isWatering  = false;
-  bool       forceUpdate = false;
+    SensorData sensor_data;
 
-  std::array<char, 64> activityText{};
+    bool is_watering  = false;
+    bool force_update = false;
+
+    std::array<char, 64> activity_text{};
 };
 
 struct AppContext
 {
-  QueueHandle_t     wifiCommandQueue = nullptr;
-  QueueHandle_t     sensorDataQueue  = nullptr;
-  SemaphoreHandle_t ledStateMutex    = nullptr;
+    QueueHandle_t     wifi_command_queue = nullptr;
+    QueueHandle_t     sensor_data_queue  = nullptr;
+    SemaphoreHandle_t led_state_mutex    = nullptr;
 
-  LedSharedState ledState;
+    LedSharedState led_state;
 
-  volatile bool apActive = false;
-  volatile bool apCancel = false;
+    volatile bool ap_active = false;
+    volatile bool ap_cancel = false;
 
-  void setNetworkLedState(NetworkLedState state);
-  void setSensorError(bool on);
-  void setWifiError(bool on);
-  void setActivityLedState(bool on);
-  auto readLedState() const -> LedSharedState;
+    void           set_network_led_state(NetworkLedState state);
+    void           set_sensor_error(bool on);
+    void           set_wifi_error(bool on);
+    void           set_activity_led_state(bool on);
+    LedSharedState read_led_state() const;
 };

@@ -1,47 +1,47 @@
 #pragma once
 
-#include "Types.hpp"
-
 #include <cstddef>
 #include <cstdint>
 #include <span>
 
+#include "Types.hpp"
+
 struct FlashRecord
 {
-  uint32_t     magic  = 0;
-  SystemConfig config = {};
-  uint32_t     crc    = 0;
+    uint32_t     magic  = 0;
+    SystemConfig config = {};
+    uint32_t     crc    = 0;
 };
 
 struct FlashOpContext
 {
-  uint32_t       offset = 0;
-  const uint8_t* data   = nullptr;
-  size_t         size   = 0;
+    uint32_t       offset = 0;
+    const uint8_t* data   = nullptr;
+    size_t         size   = 0;
 };
 
 class FlashManager final
 {
 public:
-  FlashManager(const FlashManager&)                    = delete;
-  auto operator=(const FlashManager&) -> FlashManager& = delete;
-  FlashManager(FlashManager&&)                         = delete;
-  auto operator=(FlashManager&&) -> FlashManager&      = delete;
+    FlashManager(const FlashManager&)            = delete;
+    FlashManager& operator=(const FlashManager&) = delete;
+    FlashManager(FlashManager&&)                 = delete;
+    FlashManager& operator=(FlashManager&&)      = delete;
 
-  static auto getInstance() -> FlashManager&;
+    static FlashManager& get_instance();
 
-  static auto read(uint32_t offset, std::span<uint8_t> buffer) -> bool;
-  static auto write(uint32_t offset, std::span<const uint8_t> data) -> bool;
-  static auto erase(uint32_t offset, size_t size) -> bool;
+    static bool read_bytes(uint32_t offset, std::span<uint8_t> buffer);
+    static bool write_bytes(uint32_t offset, std::span<const uint8_t> data);
+    static bool erase(uint32_t offset, size_t size);
 
-  static auto getFlashAddress(uint32_t offset) -> uint32_t;
+    static uint32_t get_flash_address(uint32_t offset);
 
-  static auto loadConfig(SystemConfig& config) -> bool;
-  static auto saveConfig(const SystemConfig& config) -> bool;
+    static bool load_config(SystemConfig& config);
+    static bool save_config(const SystemConfig& config);
 
-  static auto flushOutputBuffers() -> bool;
+    static bool flush_output_buffers();
 
 private:
-  FlashManager()  = default;
-  ~FlashManager() = default;
+    FlashManager()  = default;
+    ~FlashManager() = default;
 };

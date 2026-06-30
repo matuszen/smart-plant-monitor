@@ -1,52 +1,52 @@
-#include <cstdint>
-#include <cstdio>
-
 #include <hardware/gpio.h>
 #include <pico/stdio.h>
 #include <pico/time.h>
 
+#include <cstdint>
+#include <cstdio>
+
 namespace
 {
 
-inline constexpr uint8_t HALL_POWER_PIN  = 0;
-inline constexpr uint8_t HALL_SIGNAL_PIN = 1;
+inline constexpr uint8_t kHallPowerPin  = 0;
+inline constexpr uint8_t kHallSignalPin = 1;
 
-void setupHardware()
+void setup_hardware()
 {
-  stdio_init_all();
+    stdio_init_all();
 
-  gpio_init(HALL_POWER_PIN);
-  gpio_set_dir(HALL_POWER_PIN, GPIO_OUT);
-  gpio_put(HALL_POWER_PIN, true);
+    gpio_init(kHallPowerPin);
+    gpio_set_dir(kHallPowerPin, GPIO_OUT);
+    gpio_put(kHallPowerPin, true);
 
-  gpio_init(HALL_SIGNAL_PIN);
-  gpio_set_dir(HALL_SIGNAL_PIN, GPIO_IN);
-  gpio_pull_up(HALL_SIGNAL_PIN);
+    gpio_init(kHallSignalPin);
+    gpio_set_dir(kHallSignalPin, GPIO_IN);
+    gpio_pull_up(kHallSignalPin);
 }
 
 }  // namespace
 
-auto main() -> int
+int main()
 {
-  setupHardware();
-  sleep_ms(5'000);
-  printf("Start hall sensor test...\n");
+    setup_hardware();
+    sleep_ms(5'000);
+    printf("Start hall sensor test...\n");
 
-  while (true)
-  {
-    const auto isMagnetDetected = not gpio_get(HALL_SIGNAL_PIN);
-
-    if (isMagnetDetected)
+    while (true)
     {
-      printf("Magnet detected (Signal LOW)\n");
-    }
-    else
-    {
-      printf("No magnetic field (Signal HIGH)\n");
+        const auto is_magnet_detected = not gpio_get(kHallSignalPin);
+
+        if (is_magnet_detected)
+        {
+            printf("Magnet detected (Signal LOW)\n");
+        }
+        else
+        {
+            printf("No magnetic field (Signal HIGH)\n");
+        }
+
+        sleep_ms(1'000);
     }
 
-    sleep_ms(1'000);
-  }
-
-  return 0;
+    return 0;
 }
