@@ -1,16 +1,40 @@
-BasedOnStyle: LLVM
-
 Language: Cpp
-Standard: c++20
+BasedOnStyle: Google
 
-IndentWidth: 2
-TabWidth: 2
+IndentWidth: 4
+TabWidth: 4
+ContinuationIndentWidth: 4
 UseTab: Never
-ContinuationIndentWidth: 2
-ConstructorInitializerIndentWidth: 2
-AccessModifierOffset: -2
+ColumnLimit: 120
 
-BreakBeforeBraces: Allman
+AccessModifierOffset: -4
+
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+
+BinPackParameters: false
+AllowAllParametersOfDeclarationOnNextLine: true
+
+BinPackArguments: false
+AllowAllArgumentsOnNextLine: false
+
+AlignAfterOpenBracket: Align
+
+AlignConsecutiveDeclarations: Consecutive
+AlignConsecutiveAssignments: Consecutive
+
+AlignArrayOfStructures: Right
+
+PackConstructorInitializers: NextLineOnly
+BracedInitializerIndentWidth: 4
+
+BreakBeforeBraces: Custom
 BraceWrapping:
   AfterClass: true
   AfterControlStatement: Always
@@ -22,85 +46,25 @@ BraceWrapping:
   AfterExternBlock: true
   BeforeCatch: true
   BeforeElse: true
-  BeforeLambdaBody: false
-  BeforeWhile: false
+  BeforeWhile: true
   IndentBraces: false
-  SplitEmptyFunction: true
-  SplitEmptyRecord: true
-  SplitEmptyNamespace: true
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+  SplitEmptyNamespace: false
+
+DerivePointerAlignment: false
+PointerAlignment: Left
+ReferenceAlignment: Left
+
+Cpp11BracedListStyle: true
+
+NamespaceIndentation: None
+FixNamespaceComments: true
 
 SpaceAfterCStyleCast: false
-SpaceAfterLogicalNot: false
-SpaceAfterTemplateKeyword: true
-SpaceBeforeAssignmentOperators: true
-SpaceBeforeCpp11BracedList: false
-SpaceBeforeCtorInitializerColon: true
-SpaceBeforeInheritanceColon: true
-SpaceBeforeParens: ControlStatements
-SpaceBeforeRangeBasedForLoopColon: true
-SpaceInEmptyParentheses: false
-SpacesBeforeTrailingComments: 2
-SpacesInAngles: false
-SpacesInContainerLiterals: false
-SpacesInCStyleCastParentheses: false
 SpacesInParentheses: false
 SpacesInSquareBrackets: false
+SpaceBeforeParens: ControlStatements
 
-ColumnLimit: 120
-MaxEmptyLinesToKeep: 1
 KeepEmptyLinesAtTheStartOfBlocks: false
-BreakBeforeBinaryOperators: None
-BreakBeforeTernaryOperators: true
-BreakConstructorInitializers: BeforeColon
-BreakInheritanceList: BeforeColon
-BreakStringLiterals: true
-AlignArrayOfStructures: Right
-BracedInitializerIndentWidth: 2
-AlignAfterOpenBracket: Align
-AlignConsecutiveAssignments:
-  Enabled: true
-  AcrossEmptyLines: false
-  AcrossComments: false
-  AlignCompound: true
-  PadOperators: true
-AlignConsecutiveDeclarations:
-  Enabled: true
-  AcrossEmptyLines: false
-  AcrossComments: false
-  AlignFunctionPointers: true
-  PadOperators: true
-AlignConsecutiveMacros:
-  Enabled: false
-AlignEscapedNewlines: Right
-AlignOperands: true
-AlignTrailingComments:
-  Kind: Always
-  OverEmptyLines: 1
-
-PointerAlignment: Left
-DerivePointerAlignment: false
-
-SortIncludes: CaseSensitive
-
-AllowAllParametersOfDeclarationOnNextLine: true
-AllowShortBlocksOnASingleLine: Never
-AllowShortCaseLabelsOnASingleLine: false
-AllowShortFunctionsOnASingleLine: None
-AllowShortIfStatementsOnASingleLine: Never
-AllowShortLambdasOnASingleLine: All
-AllowShortLoopsOnASingleLine: false
-AlwaysBreakAfterReturnType: None
-AlwaysBreakBeforeMultilineStrings: false
-AlwaysBreakTemplateDeclarations: Yes
-BinPackArguments: true
-BinPackParameters: true
-CompactNamespaces: false
-ConstructorInitializerAllOnOneLineOrOnePerLine: false
-Cpp11BracedListStyle: true
-FixNamespaceComments: true
-IndentCaseLabels: true
-IndentPPDirectives: None
-IndentWrappedFunctionNames: false
-NamespaceIndentation: None
-ReflowComments: true
-SortUsingDeclarations: true
+MaxEmptyLinesToKeep: 1
