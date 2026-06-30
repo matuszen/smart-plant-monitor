@@ -5,6 +5,6 @@
         "raspberry-pi.raspberry-pi-pico",
         "llvm-vs-code-extensions.vscode-clangd",
         "xaver.clang-format",
-        "EditorConfig.EditorConfig",
+        "EditorConfig.EditorConfig"
     ]
 }
