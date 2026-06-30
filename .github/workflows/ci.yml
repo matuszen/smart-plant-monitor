@@ -1,0 +1,67 @@
+name: Firmware CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-lint:
+    name: Build and lint
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install toolchain and linters
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-format \
+            clang-tidy \
+            cmake \
+            gcc-arm-none-eabi \
+            libnewlib-arm-none-eabi \
+            libstdc++-arm-none-eabi-dev \
+            libstdc++-arm-none-eabi-newlib \
+            ninja-build
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Check clang-format
+        run: bash scripts/ci/check_format.sh
+
+      - name: Build firmware
+        run: cmake --build build --target smart_plant_monitor
+
+      - name: Build smoke-test firmware targets
+        run: >
+          cmake --build build --target
+          bh1750Test
+          bme280Test
+          hw103Test
+          ledTest
+          llcc68Test
+          se054Test
+          waterLevelTest
+          waterPumpTest
+
+      - name: Run clang-tidy
+        run: bash scripts/ci/run_clang_tidy.sh build
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: smart-plant-monitor-firmware
+          path: |
+            build/app/smart_plant_monitor.elf
+            build/app/smart_plant_monitor.uf2
+            build/app/smart_plant_monitor.bin
+            build/app/smart_plant_monitor.hex
+          if-no-files-found: error
